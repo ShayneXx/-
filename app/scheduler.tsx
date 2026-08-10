@@ -82,7 +82,7 @@ export function Scheduler() {
   const [people, setPeople] = useState<string[]>(seedPeople);
   const [tasks, setTasks] = useState<Task[]>(seedTasks);
   const [copies, setCopies] = useState<CopyItem[]>(seedCopies);
-  const [copyView, setCopyView] = useState<"hot" | "saved">("hot");
+  const [copyView, setCopyView] = useState<"hot" | "saved" | "notice">("hot");
   const [hotItems, setHotItems] = useState<HotItem[]>([]);
   const [hotLoading, setHotLoading] = useState(true);
   const [taskModal, setTaskModal] = useState<{ open: boolean; day: number; person: string; taskId: number | null }>({ open: false, day: 0, person: seedPeople[0], taskId: null });
@@ -174,6 +174,15 @@ export function Scheduler() {
     saveCopies([{ id: Date.now(), title: `热点借势｜${keyword}`, content: `开头：今天大家都在聊「${keyword}」。\n\n切入：用一个反差画面或真实提问带出主题，再结合账号自身经历给出一个有用观点。\n\n收尾：你怎么看？评论区聊聊。`, tags: `#${keyword.slice(0, 12)} #抖音热点 #热点借势`, createdAt: "刚刚", source: `抖音热榜第 ${item.rank} 名` }, ...copies]); setCopyView("saved"); setToast("热点已整理成文案框架");
   };
   const copyText = async (item: CopyItem) => { await navigator.clipboard.writeText(`${item.title}\n\n${item.content}\n\n${item.tags}`); setToast("文案已复制"); };
+  const noticeText = (task: Task) => {
+    const week = weeks.find(item => item.id === task.weekId) ?? selectedWeek;
+    const day = week.days[task.day];
+    const [talent, ...contentParts] = task.title.split(/\s*[·｜|]\s*/);
+    const content = contentParts.join(" · ") || task.title;
+    return `拍摄达人：${talent}\n拍摄时间：${day.weekday} ${day.date.replace(".", "月")}日 ${task.time}\n拍摄条数：3\n拍摄风格：剧情\n拍摄地点：家中\n摄影师：${task.person}\n\n拍摄内容：${content}`;
+  };
+  const copyNotice = async (task: Task) => { await navigator.clipboard.writeText(noticeText(task)); setToast("拍摄通告已复制"); };
+  const copyAllNotices = async () => { await navigator.clipboard.writeText(weekTasks.map(noticeText).join("\n\n————————\n\n")); setToast("本周全部通告已复制"); };
   const editingTask = taskModal.taskId ? tasks.find(task => task.id === taskModal.taskId) : undefined;
   const applyTaskMove = (id: number, changes: Partial<Pick<Task, "weekId" | "day" | "person" | "time">>, message: string) => {
     saveTasks(tasks.map(task => task.id === id ? { ...task, ...changes } : task));
@@ -251,9 +260,10 @@ export function Scheduler() {
       </section>
 
       <section className="copy-pane"><div className="pane-heading copy-heading"><div><p className="eyebrow">TREND RADAR</p><h2>抖音热点</h2><p className="subtitle">同步公开热榜，快速整理成可拍的内容角度。</p></div><button className="outline-btn" onClick={fetchHot} disabled={hotLoading}>{hotLoading ? "同步中…" : "↻ 刷新"}</button></div>
-        <div className="platform-tabs" role="tablist"><button className={copyView === "hot" ? "active" : ""} onClick={() => setCopyView("hot")}><span className="platform-icon douyin">热</span>今日热榜<b>{hotItems.length}</b></button><button className={copyView === "saved" ? "active" : ""} onClick={() => setCopyView("saved")}><span className="platform-icon saved-icon">稿</span>已整理<b>{copies.length}</b></button></div>
+        <div className="platform-tabs" role="tablist"><button className={copyView === "hot" ? "active" : ""} onClick={() => setCopyView("hot")}><span className="platform-icon douyin">热</span>今日热榜<b>{hotItems.length}</b></button><button className={copyView === "saved" ? "active" : ""} onClick={() => setCopyView("saved")}><span className="platform-icon saved-icon">稿</span>已整理<b>{copies.length}</b></button><button className={copyView === "notice" ? "active" : ""} onClick={() => setCopyView("notice")}><span className="platform-icon notice-icon">告</span>拍摄通告<b>{weekTasks.length}</b></button></div>
         <div className="copy-list">{copyView === "hot" && (hotLoading ? <div className="hot-skeleton">{[1,2,3,4,5].map(i => <i key={i} />)}</div> : hotItems.length ? <div className="hot-list">{hotItems.map(item => <article className="hot-card" key={`${item.rank}-${item.title}`}><span className="hot-rank">{String(item.rank).padStart(2,"0")}</span><div><h3>{item.title}</h3><p>{(item.hot / 10000).toFixed(1)} 万热度</p></div><button onClick={() => organizeHot(item)}>整理</button></article>)}</div> : <div className="copy-empty"><span>↻</span><h3>热点暂时不可用</h3><p>稍后刷新，或先手动收集文案。</p><button onClick={() => setCopyModal(true)}>手动收集</button></div>)}
-        {copyView === "saved" && (copies.length ? <><button className="manual-add" onClick={() => setCopyModal(true)}>＋ 手动收集一条</button>{copies.map(item => <article className="copy-card" key={item.id}><div className="copy-card-top"><span className="copy-platform">{item.source ?? "抖音热点"}</span><span>{item.createdAt}</span></div><h3>{item.title}</h3><p className="formatted-copy">{item.content}</p><div className="copy-tags">{item.tags}</div><div className="copy-actions"><button onClick={() => copyText(item)}>复制全文</button><button onClick={() => { saveCopies(copies.filter(copy => copy.id !== item.id)); setToast("文案已删除"); }}>删除</button></div></article>)}</> : <div className="copy-empty"><span>＋</span><h3>还没有整理好的文案</h3><p>从今日热榜选一个话题，生成拍摄框架。</p><button onClick={() => setCopyView("hot")}>去看热榜</button></div>)}</div><p className="data-source">热点来自公开榜单接口 · 仅作选题参考</p>
+        {copyView === "saved" && (copies.length ? <><button className="manual-add" onClick={() => setCopyModal(true)}>＋ 手动收集一条</button>{copies.map(item => <article className="copy-card" key={item.id}><div className="copy-card-top"><span className="copy-platform">{item.source ?? "抖音热点"}</span><span>{item.createdAt}</span></div><h3>{item.title}</h3><p className="formatted-copy">{item.content}</p><div className="copy-tags">{item.tags}</div><div className="copy-actions"><button onClick={() => copyText(item)}>复制全文</button><button onClick={() => { saveCopies(copies.filter(copy => copy.id !== item.id)); setToast("文案已删除"); }}>删除</button></div></article>)}</> : <div className="copy-empty"><span>＋</span><h3>还没有整理好的文案</h3><p>从今日热榜选一个话题，生成拍摄框架。</p><button onClick={() => setCopyView("hot")}>去看热榜</button></div>)}
+        {copyView === "notice" && (weekTasks.length ? <div className="notice-list"><button className="copy-all-notices" onClick={copyAllNotices}>复制本周全部通告</button>{[...weekTasks].sort((a, b) => a.day - b.day || a.time.localeCompare(b.time)).map(task => { const day = selectedWeek.days[task.day]; const [talent, ...contentParts] = task.title.split(/\s*[·｜|]\s*/); return <article className="notice-card" key={task.id}><div className="notice-card-head"><div><span>SHOOT NOTICE</span><b>{day.weekday} · {day.date}</b></div><button onClick={() => copyNotice(task)}>复制通告</button></div><div className="notice-body"><p><span>拍摄达人</span><strong>{talent}</strong></p><p><span>拍摄时间</span><strong>{day.weekday} {day.date.replace(".", "月")}日 {task.time}</strong></p><p><span>拍摄条数</span><strong>3</strong></p><p><span>拍摄风格</span><strong>剧情</strong></p><p><span>拍摄地点</span><strong>家中</strong></p><p><span>摄影师</span><strong>{task.person}</strong></p></div><div className="notice-content"><span>拍摄内容</span><p>{contentParts.join(" · ") || task.title}</p></div></article>; })}</div> : <div className="copy-empty"><span>告</span><h3>本周还没有拍摄通告</h3><p>先在左侧新增拍摄安排，通告卡片会自动生成。</p></div>)}</div><p className="data-source">热点来自公开榜单接口 · 通告根据当前排期自动生成</p>
       </section>
     </div>
   </section>
