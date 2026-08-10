@@ -3,179 +3,154 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
 type Status = "confirmed" | "pending";
-type Person = "星岩" | "大强";
-type Task = { id: number; day: number; person: Person; time: string; title: string; status: Status };
+type Task = { id: number; weekId: string; day: number; person: string; time: string; title: string; status: Status };
 type CopyItem = { id: number; title: string; content: string; tags: string; createdAt: string; source?: string };
 type HotItem = { rank: number; title: string; hot: number };
+type Week = { id: string; label: string; range: string; days: { weekday: string; date: string }[] };
 
-const days = [
-  { weekday: "周一", date: "8.10" }, { weekday: "周二", date: "8.11" },
-  { weekday: "周三", date: "8.12" }, { weekday: "周四", date: "8.13" },
-  { weekday: "周五", date: "8.14" }, { weekday: "周六", date: "8.15" },
-];
+const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六"];
+const baseWeekId = "2026-08-10";
 
+function isoDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function makeWeek(startId: string, index: number): Week {
+  const start = new Date(`${startId}T12:00:00`);
+  const dates = weekdays.map((weekday, dayIndex) => {
+    const date = new Date(start); date.setDate(start.getDate() + dayIndex);
+    return { weekday, date: `${date.getMonth() + 1}.${date.getDate()}` };
+  });
+  const label = index === 0 ? "本周" : index === 1 ? "下周" : index === 2 ? "下下周" : `第 ${index + 1} 周`;
+  return { id: startId, label, range: `${dates[0].date}—${dates[5].date}`, days: dates };
+}
+
+const defaultWeeks = [makeWeek(baseWeekId, 0)];
+const seedPeople = ["星岩", "大强"];
 const seedTasks: Task[] = [
-  { id: 1, day: 0, person: "星岩", time: "16:00", title: "猪猪 · 小念得志", status: "confirmed" },
-  { id: 2, day: 0, person: "大强", time: "16:00", title: "丁丁 · 郑婷婷", status: "confirmed" },
-  { id: 3, day: 1, person: "大强", time: "20:00", title: "小羊 · 辛诗婷", status: "pending" },
-  { id: 4, day: 2, person: "星岩", time: "20:00", title: "之之 · 张馨之", status: "confirmed" },
-  { id: 5, day: 3, person: "大强", time: "16:00", title: "咩咩 · 杨蔓梓", status: "confirmed" },
+  { id: 1, weekId: baseWeekId, day: 0, person: "星岩", time: "16:00", title: "猪猪 · 小念得志", status: "confirmed" },
+  { id: 2, weekId: baseWeekId, day: 0, person: "大强", time: "16:00", title: "丁丁 · 郑婷婷", status: "confirmed" },
+  { id: 3, weekId: baseWeekId, day: 1, person: "大强", time: "20:00", title: "小羊 · 辛诗婷", status: "pending" },
+  { id: 4, weekId: baseWeekId, day: 2, person: "星岩", time: "20:00", title: "之之 · 张馨之", status: "confirmed" },
+  { id: 5, weekId: baseWeekId, day: 3, person: "大强", time: "16:00", title: "咩咩 · 杨蔓梓", status: "confirmed" },
 ];
-
-const seedCopies: CopyItem[] = [
-  { id: 101, title: "拍摄花絮｜三秒抓住注意力", content: "镜头一开，今天的快乐就有了。原来一条自然松弛的视频，背后藏着这么多小默契。", tags: "#拍摄花絮 #日常记录", createdAt: "今天 10:24", source: "手动收集" },
-];
+const seedCopies: CopyItem[] = [{ id: 101, title: "拍摄花絮｜三秒抓住注意力", content: "镜头一开，今天的快乐就有了。原来一条自然松弛的视频，背后藏着这么多小默契。", tags: "#拍摄花絮 #日常记录", createdAt: "今天 10:24", source: "手动收集" }];
 
 export function Scheduler() {
+  const [weeks, setWeeks] = useState<Week[]>(defaultWeeks);
+  const [selectedWeekId, setSelectedWeekId] = useState(baseWeekId);
+  const [people, setPeople] = useState<string[]>(seedPeople);
   const [tasks, setTasks] = useState<Task[]>(seedTasks);
   const [copies, setCopies] = useState<CopyItem[]>(seedCopies);
   const [copyView, setCopyView] = useState<"hot" | "saved">("hot");
   const [hotItems, setHotItems] = useState<HotItem[]>([]);
   const [hotLoading, setHotLoading] = useState(true);
-  const [taskModal, setTaskModal] = useState<{ open: boolean; day: number; person: Person }>({ open: false, day: 0, person: "星岩" });
+  const [taskModal, setTaskModal] = useState<{ open: boolean; day: number; person: string; taskId: number | null }>({ open: false, day: 0, person: seedPeople[0], taskId: null });
+  const [peopleModal, setPeopleModal] = useState(false);
   const [copyModal, setCopyModal] = useState(false);
   const [toast, setToast] = useState("");
 
   useEffect(() => {
     try {
+      const savedWeeks = localStorage.getItem("shooting-schedule-weeks");
+      const savedPeople = localStorage.getItem("shooting-schedule-people");
       const savedTasks = localStorage.getItem("shooting-schedule-tasks");
       const savedCopies = localStorage.getItem("shooting-copy-library");
-      if (savedTasks) setTasks(JSON.parse(savedTasks));
+      if (savedWeeks) setWeeks(JSON.parse(savedWeeks));
+      if (savedPeople) setPeople(JSON.parse(savedPeople));
+      if (savedTasks) setTasks((JSON.parse(savedTasks) as Omit<Task, "weekId">[]).map(task => ({ ...task, weekId: (task as Task).weekId ?? baseWeekId })));
       if (savedCopies) setCopies(JSON.parse(savedCopies));
-    } catch { /* 使用示例数据 */ }
+    } catch { /* 保留示例数据 */ }
   }, []);
 
   const fetchHot = async () => {
     setHotLoading(true);
-    try {
-      const response = await fetch("/api/hot");
-      const result = await response.json() as { items?: HotItem[] };
-      setHotItems(result.items ?? []);
-    } catch { setToast("热点暂时未能刷新"); }
+    try { const response = await fetch("/api/hot"); const result = await response.json() as { items?: HotItem[] }; setHotItems(result.items ?? []); }
+    catch { setToast("热点暂时未能刷新"); }
     finally { setHotLoading(false); }
   };
-
   useEffect(() => { fetchHot(); }, []);
+  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 1800); return () => clearTimeout(timer); }, [toast]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 1800);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  const confirmedCount = useMemo(() => tasks.filter(task => task.status === "confirmed").length, [tasks]);
+  const selectedWeek = weeks.find(week => week.id === selectedWeekId) ?? weeks[0];
+  const weekTasks = useMemo(() => tasks.filter(task => task.weekId === selectedWeekId), [tasks, selectedWeekId]);
+  const confirmedCount = weekTasks.filter(task => task.status === "confirmed").length;
+  const gridStyle = { gridTemplateColumns: `88px repeat(${people.length}, minmax(150px, 1fr))` };
   const saveTasks = (next: Task[]) => { setTasks(next); localStorage.setItem("shooting-schedule-tasks", JSON.stringify(next)); };
   const saveCopies = (next: CopyItem[]) => { setCopies(next); localStorage.setItem("shooting-copy-library", JSON.stringify(next)); };
+  const savePeople = (next: string[]) => { setPeople(next); localStorage.setItem("shooting-schedule-people", JSON.stringify(next)); };
+  const saveWeeks = (next: Week[]) => { setWeeks(next); localStorage.setItem("shooting-schedule-weeks", JSON.stringify(next)); };
 
-  const cycleStatus = (id: number) => {
-    saveTasks(tasks.map(task => task.id === id ? { ...task, status: task.status === "confirmed" ? "pending" : "confirmed" } : task));
-    setToast("拍摄状态已更新");
+  const addWeek = () => {
+    const last = weeks[weeks.length - 1];
+    const date = new Date(`${last.id}T12:00:00`); date.setDate(date.getDate() + 7);
+    const next = makeWeek(isoDate(date), weeks.length);
+    saveWeeks([...weeks, next]); setSelectedWeekId(next.id); setToast(`${next.label}已加入排期`);
   };
-
+  const addPerson = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); const data = new FormData(event.currentTarget); const name = String(data.get("name")).trim();
+    if (!name || people.includes(name)) { setToast("摄影师姓名为空或已存在"); return; }
+    savePeople([...people, name]); setToast(`${name}已加入摄影师栏`); event.currentTarget.reset();
+  };
+  const removePerson = (name: string) => {
+    if (people.length === 1) { setToast("至少保留一位摄影师"); return; }
+    const assigned = tasks.filter(task => task.person === name).length;
+    if (assigned && !window.confirm(`删除 ${name} 会同时删除其 ${assigned} 条拍摄安排，是否继续？`)) return;
+    savePeople(people.filter(person => person !== name)); saveTasks(tasks.filter(task => task.person !== name));
+    if (taskModal.person === name) setTaskModal({ ...taskModal, person: people.find(person => person !== name) ?? "" });
+    setToast(`${name}已移除`);
+  };
   const addTask = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    saveTasks([...tasks, { id: Date.now(), day: Number(data.get("day")), person: data.get("person") as Person, time: String(data.get("time")), title: String(data.get("title")), status: data.get("status") as Status }]);
+    event.preventDefault(); const data = new FormData(event.currentTarget);
+    const values = { weekId: selectedWeekId, day: Number(data.get("day")), person: String(data.get("person")), time: String(data.get("time")), title: String(data.get("title")), status: data.get("status") as Status };
+    if (taskModal.taskId) { saveTasks(tasks.map(task => task.id === taskModal.taskId ? { ...task, ...values } : task)); setToast("拍摄安排已更新"); }
+    else { saveTasks([...tasks, { id: Date.now(), ...values }]); setToast(`已加入${selectedWeek.label}排期`); }
     setTaskModal({ ...taskModal, open: false });
-    setToast("已加入本周拍摄排期");
   };
-
   const addCopy = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    saveCopies([{ id: Date.now(), title: String(data.get("title")), content: String(data.get("content")), tags: String(data.get("tags")), createdAt: "刚刚", source: "手动收集" }, ...copies]);
-    setCopyView("saved");
-    setCopyModal(false);
-    setToast("文案已收进灵感库");
+    event.preventDefault(); const data = new FormData(event.currentTarget);
+    saveCopies([{ id: Date.now(), title: String(data.get("title")), content: String(data.get("content")), tags: String(data.get("tags")), createdAt: "刚刚", source: "手动收集" }, ...copies]); setCopyView("saved"); setCopyModal(false); setToast("文案已收进灵感库");
   };
-
   const organizeHot = (item: HotItem) => {
     const keyword = item.title.replace(/[“”"']/g, "");
-    const next: CopyItem = {
-      id: Date.now(), title: `热点借势｜${keyword}`,
-      content: `开头：今天大家都在聊「${keyword}」。\n\n切入：用一个反差画面或真实提问带出主题，再结合账号自身经历给出一个有用观点。\n\n收尾：你怎么看？评论区聊聊。`,
-      tags: `#${keyword.slice(0, 12)} #抖音热点 #热点借势`, createdAt: "刚刚", source: `抖音热榜第 ${item.rank} 名`,
-    };
-    saveCopies([next, ...copies]); setCopyView("saved"); setToast("热点已整理成文案框架");
+    saveCopies([{ id: Date.now(), title: `热点借势｜${keyword}`, content: `开头：今天大家都在聊「${keyword}」。\n\n切入：用一个反差画面或真实提问带出主题，再结合账号自身经历给出一个有用观点。\n\n收尾：你怎么看？评论区聊聊。`, tags: `#${keyword.slice(0, 12)} #抖音热点 #热点借势`, createdAt: "刚刚", source: `抖音热榜第 ${item.rank} 名` }, ...copies]); setCopyView("saved"); setToast("热点已整理成文案框架");
   };
+  const copyText = async (item: CopyItem) => { await navigator.clipboard.writeText(`${item.title}\n\n${item.content}\n\n${item.tags}`); setToast("文案已复制"); };
+  const editingTask = taskModal.taskId ? tasks.find(task => task.id === taskModal.taskId) : undefined;
 
-  const copyText = async (item: CopyItem) => {
-    await navigator.clipboard.writeText(`${item.title}\n\n${item.content}\n\n${item.tags}`);
-    setToast("文案已复制");
-  };
-
-  return (
-    <main className="app-shell">
-      <section className="workspace">
-        <header className="topbar">
-          <div className="brand"><span className="brand-dot" />搞点视频拍拍</div>
-          <div className="top-note"><span className="live-dot" /> 本周工作台</div>
-        </header>
-
-        <div className="split-home">
-          <section className="schedule-pane">
-            <div className="pane-heading">
-              <div><p className="eyebrow">SCHEDULE · 8.10—8.15</p><h1>拍摄排期</h1><p className="subtitle">本周共 {tasks.length} 场 · {confirmedCount} 场已确认</p></div>
-              <button className="primary-btn" onClick={() => setTaskModal({ open: true, day: 0, person: "星岩" })}>＋ 新增拍摄</button>
-            </div>
-
-            <div className="schedule-tip"><span className="legend-black">已确认</span><span className="legend-white">待确认</span><em>点击任务可切换状态</em></div>
-            <div className="schedule compact-schedule">
-              <div className="schedule-head"><div>日期</div><div>星岩</div><div>大强</div></div>
-              {days.map((day, dayIndex) => (
-                <div className={`day-row ${dayIndex === 0 ? "is-today" : ""}`} key={day.weekday}>
-                  <div className="day-label"><b>{day.weekday}</b><span>{day.date}</span>{dayIndex === 0 && <i>今天</i>}</div>
-                  {(["星岩", "大强"] as const).map(person => {
-                    const list = tasks.filter(task => task.day === dayIndex && task.person === person);
-                    return <div className="person-cell" data-person={person} key={person}>
-                      {list.length ? list.map(task => <button type="button" className={`task-card ${task.status}`} onClick={() => cycleStatus(task.id)} key={task.id}>
-                        <span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small>
-                      </button>) : <button className="empty-cell" onClick={() => setTaskModal({ open: true, day: dayIndex, person })}>＋</button>}
-                    </div>;
-                  })}
-                </div>
-              ))}
-            </div>
-            <p className="footnote">具体拍摄时间以视频群内最终通告为准 · 改期请至少提前两天协调</p>
-          </section>
-
-          <section className="copy-pane">
-            <div className="pane-heading copy-heading">
-              <div><p className="eyebrow">TREND RADAR</p><h2>抖音热点</h2><p className="subtitle">同步公开热榜，快速整理成可拍的内容角度。</p></div>
-              <button className="outline-btn" onClick={fetchHot} disabled={hotLoading}>{hotLoading ? "同步中…" : "↻ 刷新"}</button>
-            </div>
-
-            <div className="platform-tabs" role="tablist" aria-label="热点与文案">
-              <button className={copyView === "hot" ? "active" : ""} onClick={() => setCopyView("hot")}><span className="platform-icon douyin">热</span>今日热榜<b>{hotItems.length}</b></button>
-              <button className={copyView === "saved" ? "active" : ""} onClick={() => setCopyView("saved")}><span className="platform-icon saved-icon">稿</span>已整理<b>{copies.length}</b></button>
-            </div>
-
-            <div className="copy-list">
-              {copyView === "hot" && (hotLoading ? <div className="hot-skeleton">{[1,2,3,4,5].map(i => <i key={i} />)}</div> : hotItems.length ? <div className="hot-list">{hotItems.map(item => <article className="hot-card" key={`${item.rank}-${item.title}`}><span className="hot-rank">{String(item.rank).padStart(2,"0")}</span><div><h3>{item.title}</h3><p>{(item.hot / 10000).toFixed(1)} 万热度</p></div><button onClick={() => organizeHot(item)}>整理</button></article>)}</div> : <div className="copy-empty"><span>↻</span><h3>热点暂时不可用</h3><p>稍后刷新，或先手动收集文案。</p><button onClick={() => setCopyModal(true)}>手动收集</button></div>)}
-              {copyView === "saved" && (copies.length ? <>{<button className="manual-add" onClick={() => setCopyModal(true)}>＋ 手动收集一条</button>}{copies.map(item => <article className="copy-card" key={item.id}>
-                <div className="copy-card-top"><span className="copy-platform">{item.source ?? "抖音热点"}</span><span>{item.createdAt}</span></div>
-                <h3>{item.title}</h3><p className="formatted-copy">{item.content}</p><div className="copy-tags">{item.tags}</div>
-                <div className="copy-actions"><button onClick={() => copyText(item)}>复制全文</button><button aria-label="删除文案" onClick={() => { saveCopies(copies.filter(copy => copy.id !== item.id)); setToast("文案已删除"); }}>删除</button></div>
-              </article>)}</> : <div className="copy-empty"><span>＋</span><h3>还没有整理好的文案</h3><p>从今日热榜选一个话题，生成拍摄框架。</p><button onClick={() => setCopyView("hot")}>去看热榜</button></div>)}
-            </div>
-            <p className="data-source">热点来自公开榜单接口 · 仅作选题参考</p>
-          </section>
-        </div>
+  return <main className="app-shell"><section className="workspace">
+    <header className="topbar"><div className="brand"><span className="brand-dot" />搞点视频拍拍</div><div className="top-note"><span className="live-dot" /> 多周拍摄工作台</div></header>
+    <div className="split-home">
+      <section className="schedule-pane">
+        <div className="pane-heading"><div><p className="eyebrow">SCHEDULE · {selectedWeek.range}</p><h1>拍摄排期</h1><p className="subtitle">{selectedWeek.label}共 {weekTasks.length} 场 · {confirmedCount} 场已确认 · {people.length} 位摄影师</p></div><div className="heading-actions"><button className="outline-btn" onClick={() => setPeopleModal(true)}>管理摄影师</button><button className="primary-btn" onClick={() => setTaskModal({ open: true, day: 0, person: people[0], taskId: null })}>＋ 新增拍摄</button></div></div>
+        <div className="week-rail"><div className="week-tabs">{weeks.map(week => <button key={week.id} className={selectedWeekId === week.id ? "active" : ""} onClick={() => setSelectedWeekId(week.id)}><b>{week.label}</b><span>{week.range}</span></button>)}</div><button className="add-week" onClick={addWeek}>＋ 添加下一周</button></div>
+        <div className="schedule-tip"><span className="legend-black">已确认</span><span className="legend-white">待确认</span><em>点击任务可编辑或删除</em></div>
+        <div className="schedule-scroll" key={selectedWeekId}><div className="schedule dynamic-schedule">
+          <div className="schedule-head" style={gridStyle}><div>日期</div>{people.map(person => <div key={person}>{person}</div>)}</div>
+          {selectedWeek.days.map((day, dayIndex) => <div className={`day-row ${selectedWeekId === baseWeekId && dayIndex === 0 ? "is-today" : ""}`} style={gridStyle} key={day.weekday}>
+            <div className="day-label"><b>{day.weekday}</b><span>{day.date}</span>{selectedWeekId === baseWeekId && dayIndex === 0 && <i>今天</i>}</div>
+            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person); return <div className="person-cell" data-person={person} key={person}>{list.length ? list.map(task => <button type="button" className={`task-card ${task.status}`} onClick={() => setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id })} key={task.id}><span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small></button>) : <button className="empty-cell" onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>＋</button>}</div>; })}
+          </div>)}
+        </div></div>
+        <p className="footnote">具体拍摄时间以视频群内最终通告为准 · 改期请至少提前两天协调</p>
       </section>
 
-      {taskModal.open && <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setTaskModal({ ...taskModal, open: false })}><form className="modal" onSubmit={addTask}>
-        <div className="modal-title"><div><p className="eyebrow">NEW SHOOT</p><h2>新增拍摄安排</h2></div><button type="button" className="close" onClick={() => setTaskModal({ ...taskModal, open: false })}>×</button></div>
-        <div className="form-grid"><div className="field full"><label>主播 · 内容 / 嘉宾</label><input name="title" placeholder="例如：小羊 · 新品口播" required autoFocus /></div><div className="field"><label>拍摄日期</label><select name="day" defaultValue={taskModal.day}>{days.map((d, i) => <option value={i} key={d.weekday}>{d.weekday} · {d.date}</option>)}</select></div><div className="field"><label>拍摄时间</label><input name="time" type="time" defaultValue="16:00" required /></div><div className="field"><label>摄影师</label><select name="person" defaultValue={taskModal.person}><option>星岩</option><option>大强</option></select></div><div className="field"><label>状态</label><select name="status" defaultValue="pending"><option value="pending">待确认</option><option value="confirmed">已确认</option></select></div></div>
-        <div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setTaskModal({ ...taskModal, open: false })}>取消</button><button className="primary-btn">加入排期</button></div>
-      </form></div>}
+      <section className="copy-pane"><div className="pane-heading copy-heading"><div><p className="eyebrow">TREND RADAR</p><h2>抖音热点</h2><p className="subtitle">同步公开热榜，快速整理成可拍的内容角度。</p></div><button className="outline-btn" onClick={fetchHot} disabled={hotLoading}>{hotLoading ? "同步中…" : "↻ 刷新"}</button></div>
+        <div className="platform-tabs" role="tablist"><button className={copyView === "hot" ? "active" : ""} onClick={() => setCopyView("hot")}><span className="platform-icon douyin">热</span>今日热榜<b>{hotItems.length}</b></button><button className={copyView === "saved" ? "active" : ""} onClick={() => setCopyView("saved")}><span className="platform-icon saved-icon">稿</span>已整理<b>{copies.length}</b></button></div>
+        <div className="copy-list">{copyView === "hot" && (hotLoading ? <div className="hot-skeleton">{[1,2,3,4,5].map(i => <i key={i} />)}</div> : hotItems.length ? <div className="hot-list">{hotItems.map(item => <article className="hot-card" key={`${item.rank}-${item.title}`}><span className="hot-rank">{String(item.rank).padStart(2,"0")}</span><div><h3>{item.title}</h3><p>{(item.hot / 10000).toFixed(1)} 万热度</p></div><button onClick={() => organizeHot(item)}>整理</button></article>)}</div> : <div className="copy-empty"><span>↻</span><h3>热点暂时不可用</h3><p>稍后刷新，或先手动收集文案。</p><button onClick={() => setCopyModal(true)}>手动收集</button></div>)}
+        {copyView === "saved" && (copies.length ? <><button className="manual-add" onClick={() => setCopyModal(true)}>＋ 手动收集一条</button>{copies.map(item => <article className="copy-card" key={item.id}><div className="copy-card-top"><span className="copy-platform">{item.source ?? "抖音热点"}</span><span>{item.createdAt}</span></div><h3>{item.title}</h3><p className="formatted-copy">{item.content}</p><div className="copy-tags">{item.tags}</div><div className="copy-actions"><button onClick={() => copyText(item)}>复制全文</button><button onClick={() => { saveCopies(copies.filter(copy => copy.id !== item.id)); setToast("文案已删除"); }}>删除</button></div></article>)}</> : <div className="copy-empty"><span>＋</span><h3>还没有整理好的文案</h3><p>从今日热榜选一个话题，生成拍摄框架。</p><button onClick={() => setCopyView("hot")}>去看热榜</button></div>)}</div><p className="data-source">热点来自公开榜单接口 · 仅作选题参考</p>
+      </section>
+    </div>
+  </section>
 
-      {copyModal && <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setCopyModal(false)}><form className="modal copy-modal" onSubmit={addCopy}>
-        <div className="modal-title"><div><p className="eyebrow">NEW COPY</p><h2>收集一条文案</h2></div><button type="button" className="close" onClick={() => setCopyModal(false)}>×</button></div>
-        <div className="form-grid"><div className="field full"><label>标题</label><input name="title" placeholder="给灵感起个名字" required /></div><div className="field full"><label>文案正文</label><textarea name="content" rows={6} placeholder="粘贴或写下文案内容……" required /></div><div className="field full"><label>话题标签</label><input name="tags" placeholder="#拍摄日常 #视频创作" /></div></div>
-        <div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setCopyModal(false)}>取消</button><button className="primary-btn">保存文案</button></div>
-      </form></div>}
+  {taskModal.open && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setTaskModal({ ...taskModal, open: false })}><form className="modal" onSubmit={addTask}><div className="modal-title"><div><p className="eyebrow">{editingTask ? "EDIT SHOOT" : "NEW SHOOT"} · {selectedWeek.label}</p><h2>{editingTask ? "编辑拍摄安排" : "新增拍摄安排"}</h2></div><button type="button" className="close" onClick={() => setTaskModal({ ...taskModal, open: false })}>×</button></div><div className="form-grid"><div className="field full"><label>主播 · 内容 / 嘉宾</label><input name="title" placeholder="例如：小羊 · 新品口播" defaultValue={editingTask?.title ?? ""} required autoFocus /></div><div className="field"><label>拍摄日期</label><select name="day" defaultValue={editingTask?.day ?? taskModal.day}>{selectedWeek.days.map((day, index) => <option value={index} key={day.weekday}>{day.weekday} · {day.date}</option>)}</select></div><div className="field"><label>拍摄时间</label><input name="time" type="time" defaultValue={editingTask?.time ?? "16:00"} required /></div><div className="field"><label>摄影师</label><select name="person" defaultValue={editingTask?.person ?? taskModal.person}>{people.map(person => <option key={person}>{person}</option>)}</select></div><div className="field"><label>状态</label><select name="status" defaultValue={editingTask?.status ?? "pending"}><option value="pending">待确认</option><option value="confirmed">已确认</option></select></div></div><div className={`modal-actions ${editingTask ? "editing-actions" : ""}`}>{editingTask && <button type="button" className="delete-btn" onClick={() => { saveTasks(tasks.filter(task => task.id !== editingTask.id)); setTaskModal({ ...taskModal, open: false }); setToast("拍摄安排已删除"); }}>删除安排</button>}<span className="action-spacer" /><button type="button" className="cancel-btn" onClick={() => setTaskModal({ ...taskModal, open: false })}>取消</button><button className="primary-btn">{editingTask ? "保存更改" : "加入排期"}</button></div></form></div>}
 
-      {toast && <div className="toast" role="status">{toast}</div>}
-    </main>
-  );
+  {peopleModal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setPeopleModal(false)}><div className="modal people-modal"><div className="modal-title"><div><p className="eyebrow">TEAM</p><h2>管理摄影师</h2></div><button className="close" onClick={() => setPeopleModal(false)}>×</button></div><div className="people-list">{people.map((person, index) => <div className="people-item" key={person}><span className="person-avatar">{person.slice(-1)}</span><div><b>{person}</b><small>{tasks.filter(task => task.person === person).length} 条拍摄安排</small></div><button onClick={() => removePerson(person)} aria-label={`删除 ${person}`}>移除</button></div>)}</div><form className="add-person-form" onSubmit={addPerson}><input name="name" placeholder="输入摄影师姓名" required /><button className="primary-btn">＋ 添加栏位</button></form></div></div>}
+
+  {copyModal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setCopyModal(false)}><form className="modal copy-modal" onSubmit={addCopy}><div className="modal-title"><div><p className="eyebrow">NEW COPY</p><h2>收集一条文案</h2></div><button type="button" className="close" onClick={() => setCopyModal(false)}>×</button></div><div className="form-grid"><div className="field full"><label>标题</label><input name="title" placeholder="给灵感起个名字" required /></div><div className="field full"><label>文案正文</label><textarea name="content" rows={6} placeholder="粘贴或写下文案内容……" required /></div><div className="field full"><label>话题标签</label><input name="tags" placeholder="#拍摄日常 #视频创作" /></div></div><div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setCopyModal(false)}>取消</button><button className="primary-btn">保存文案</button></div></form></div>}
+  {toast && <div className="toast" role="status">{toast}</div>}
+  </main>;
 }
