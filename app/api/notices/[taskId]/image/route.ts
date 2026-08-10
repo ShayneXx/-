@@ -14,7 +14,10 @@ function bucket() {
   return images;
 }
 
-const key = (taskId: string) => `notice-images/${encodeURIComponent(taskId)}`;
+function imageKind(request: Request) {
+  return new URL(request.url).searchParams.get("kind") === "makeup" ? "makeup" : "clothing";
+}
+const key = (taskId: string, request: Request) => `notice-images/${encodeURIComponent(taskId)}/${imageKind(request)}`;
 const headers = (object: { size: number; httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> }) => ({
   "Content-Type": object.httpMetadata?.contentType ?? "image/jpeg",
   "Content-Length": String(object.size),
@@ -22,13 +25,13 @@ const headers = (object: { size: number; httpMetadata?: { contentType?: string }
   "Cache-Control": "private, max-age=60",
 });
 
-export async function HEAD(_request: Request, context: RouteContext) {
-  const { taskId } = await context.params; const object = await bucket().head(key(taskId));
+export async function HEAD(request: Request, context: RouteContext) {
+  const { taskId } = await context.params; const object = await bucket().head(key(taskId, request));
   return object ? new Response(null, { headers: headers(object) }) : new Response(null, { status: 404 });
 }
 
-export async function GET(_request: Request, context: RouteContext) {
-  const { taskId } = await context.params; const object = await bucket().get(key(taskId));
+export async function GET(request: Request, context: RouteContext) {
+  const { taskId } = await context.params; const object = await bucket().get(key(taskId, request));
   return object ? new Response(object.body, { headers: headers(object) }) : new Response("Not found", { status: 404 });
 }
 
@@ -39,11 +42,11 @@ export async function PUT(request: Request, context: RouteContext) {
   if (length > 15 * 1024 * 1024) return Response.json({ error: "图片不能超过 15MB" }, { status: 413 });
   if (!request.body) return Response.json({ error: "图片内容为空" }, { status: 400 });
   const name = decodeURIComponent(request.headers.get("x-image-name") ?? "image");
-  await bucket().put(key(taskId), request.body, { httpMetadata: { contentType }, customMetadata: { name } });
+  await bucket().put(key(taskId, request), request.body, { httpMetadata: { contentType }, customMetadata: { name } });
   return Response.json({ ok: true, name });
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
-  const { taskId } = await context.params; await bucket().delete(key(taskId));
+export async function DELETE(request: Request, context: RouteContext) {
+  const { taskId } = await context.params; await bucket().delete(key(taskId, request));
   return Response.json({ ok: true });
 }
