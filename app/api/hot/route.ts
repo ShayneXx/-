@@ -4,8 +4,8 @@ export async function GET() {
   try {
     const response = await fetch("https://api.qqsuu.cn/api/dm-douyinhot", {
       headers: { Accept: "application/json", "User-Agent": "gaodian-video-hot-radar/1.0" },
-      cf: { cacheTtl: 300, cacheEverything: true },
-    } as RequestInit & { cf: { cacheTtl: number; cacheEverything: boolean } });
+      cache: "no-store",
+    });
     if (!response.ok) throw new Error("upstream unavailable");
     const payload = await response.json() as { data?: { list?: RawHotItem[] } };
     const items = (payload.data?.list ?? []).slice(0, 30).map((item, index) => ({
@@ -25,7 +25,7 @@ export async function GET() {
     };
     const musicItems = makeList(musicWords, musicFallback);
     const beautyItems = makeList(beautyWords, beautyFallback);
-    return Response.json({ musicItems, beautyItems, updatedAt: new Date().toISOString() }, { headers: { "Cache-Control": "public, max-age=120, s-maxage=300" } });
+    return Response.json({ musicItems, beautyItems, updatedAt: new Date().toISOString() }, { headers: { "Cache-Control": "no-store, max-age=0" } });
   } catch {
     return Response.json({ musicItems: [], beautyItems: [], error: "热点服务暂不可用" }, { status: 502 });
   }

@@ -89,6 +89,7 @@ export function Scheduler() {
   const [musicItems, setMusicItems] = useState<HotItem[]>([]);
   const [beautyItems, setBeautyItems] = useState<HotItem[]>([]);
   const [hotLoading, setHotLoading] = useState(true);
+  const [hotUpdatedAt, setHotUpdatedAt] = useState<Date | null>(null);
   const [taskModal, setTaskModal] = useState<{ open: boolean; day: number; person: string; taskId: number | null }>({ open: false, day: 0, person: seedPeople[0], taskId: null });
   const [peopleModal, setPeopleModal] = useState(false);
   const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
@@ -125,13 +126,20 @@ export function Scheduler() {
     } catch { /* 保留示例数据 */ }
   }, []);
 
-  const fetchHot = async () => {
-    setHotLoading(true);
-    try { const response = await fetch("/api/hot"); const result = await response.json() as { musicItems?: HotItem[]; beautyItems?: HotItem[] }; setMusicItems(result.musicItems ?? []); setBeautyItems(result.beautyItems ?? []); }
+  const fetchHot = async (silent = false) => {
+    if (!silent) setHotLoading(true);
+    try { const response = await fetch(`/api/hot?t=${Date.now()}`, { cache: "no-store" }); const result = await response.json() as { musicItems?: HotItem[]; beautyItems?: HotItem[]; updatedAt?: string }; setMusicItems(result.musicItems ?? []); setBeautyItems(result.beautyItems ?? []); setHotUpdatedAt(result.updatedAt ? new Date(result.updatedAt) : new Date()); }
     catch { setToast("热点暂时未能刷新"); }
-    finally { setHotLoading(false); }
+    finally { if (!silent) setHotLoading(false); }
   };
-  useEffect(() => { fetchHot(); }, []);
+  useEffect(() => {
+    fetchHot();
+    const timer = window.setInterval(() => fetchHot(true), 60_000);
+    const syncWhenActive = () => { if (document.visibilityState === "visible") fetchHot(true); };
+    document.addEventListener("visibilitychange", syncWhenActive);
+    window.addEventListener("online", syncWhenActive);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", syncWhenActive); window.removeEventListener("online", syncWhenActive); };
+  }, []);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 1800); return () => clearTimeout(timer); }, [toast]);
 
   const selectedWeek = weeks.find(week => week.id === selectedWeekId) ?? weeks[0];
@@ -331,7 +339,7 @@ export function Scheduler() {
         <p className="footnote">具体拍摄时间以视频群内最终通告为准 · 改期请至少提前两天协调</p>
       </section>
 
-      <section className="copy-pane"><div className="pane-heading copy-heading"><div><p className="eyebrow">TREND RADAR</p><h2>音乐榜 · 颜值榜</h2><p className="subtitle">仅保留音乐、舞蹈、妆容、穿搭与颜值类灵感。</p></div><button className="outline-btn" onClick={fetchHot} disabled={hotLoading}>{hotLoading ? "同步中…" : "↻ 刷新"}</button></div>
+      <section className="copy-pane"><div className="pane-heading copy-heading"><div><p className="eyebrow">TREND RADAR</p><h2>音乐榜 · 颜值榜</h2><p className="subtitle">仅保留音乐、舞蹈、妆容、穿搭与颜值类灵感。</p></div><div className="live-tools"><span className="live-status"><i />{hotUpdatedAt ? `${hotUpdatedAt.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 已更新` : "实时同步"}</span><button className="outline-btn" onClick={() => fetchHot(false)} disabled={hotLoading}>{hotLoading ? "同步中…" : "↻ 刷新"}</button></div></div>
         <div className="platform-tabs trend-tabs" role="tablist"><button className={copyView === "music" ? "active" : ""} onClick={() => setCopyView("music")}><span className="platform-icon music-icon">乐</span>音乐榜<b>{musicItems.length}</b></button><button className={copyView === "beauty" ? "active" : ""} onClick={() => setCopyView("beauty")}><span className="platform-icon beauty-icon">颜</span>颜值榜<b>{beautyItems.length}</b></button><button className={copyView === "saved" ? "active" : ""} onClick={() => setCopyView("saved")}><span className="platform-icon saved-icon">稿</span>已整理<b>{copies.length}</b></button><button className={copyView === "notice" ? "active" : ""} onClick={() => setCopyView("notice")}><span className="platform-icon notice-icon">告</span>拍摄通告<b>{weekTasks.length}</b></button></div>
         <div className="copy-list">{copyView === "music" && rankingPanel(musicItems, "音乐")}{copyView === "beauty" && rankingPanel(beautyItems, "颜值")}
         {copyView === "saved" && (copies.length ? <><button className="manual-add" onClick={() => setCopyModal(true)}>＋ 手动收集一条</button>{copies.map(item => <article className="copy-card" key={item.id}><div className="copy-card-top"><span className="copy-platform">{item.source ?? "抖音热点"}</span><span>{item.createdAt}</span></div><h3>{item.title}</h3><p className="formatted-copy">{item.content}</p><div className="copy-tags">{item.tags}</div><div className="copy-actions"><button onClick={() => copyText(item)}>复制全文</button><button onClick={() => { saveCopies(copies.filter(copy => copy.id !== item.id)); setToast("文案已删除"); }}>删除</button></div></article>)}</> : <div className="copy-empty"><span>＋</span><h3>还没有整理好的文案</h3><p>从音乐榜或颜值榜选择灵感，生成拍摄框架。</p><button onClick={() => setCopyView("music")}>去看音乐榜</button></div>)}
