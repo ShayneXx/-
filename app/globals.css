@@ -47,9 +47,9 @@ html,body { background:#f5f5f7; }
 .topbar { border-bottom-color:rgba(0,0,0,.07); background:rgba(255,255,255,.82); backdrop-filter:saturate(180%) blur(22px); }
 .live-dot { background:#111; }
 .primary-btn,.outline-btn { border-radius:999px; transition:transform .35s cubic-bezier(.22,1,.36,1),background .25s ease,box-shadow .25s ease; }
-.schedule-tip { gap:9px; }.schedule-tip span { padding:4px 8px; border-radius:999px; }.schedule-tip .legend-black { background:#171717; color:#fff; }.schedule-tip .legend-white { background:#fff; color:#171717; border:1px solid #d8d8d5; }
+.schedule-tip { gap:9px; }
 .task-card { border:1px solid #dcdcd8; border-radius:11px; padding:10px 11px; transition:transform .32s cubic-bezier(.22,1,.36,1),box-shadow .25s ease,background .25s ease; }
-.task-card:before { display:none; }.task-card:hover { transform:scale(1.015); box-shadow:0 8px 20px rgba(0,0,0,.09); }.task-card.confirmed { background:#171717; border-color:#171717; color:#fff; }.task-card.pending { background:#fff; color:#171717; }.task-card .task-time,.task-card small { color:inherit; opacity:.6; }
+.task-card:before { display:none; }.task-card:hover { transform:scale(1.015); box-shadow:0 8px 20px rgba(0,0,0,.09); }.task-card .task-time { color:inherit; opacity:.6; }
 .platform-tabs { background:rgba(232,232,237,.75); border-radius:13px; }.platform-tabs button { border-radius:10px; transition:.3s cubic-bezier(.22,1,.36,1); }.platform-tabs button.active { box-shadow:0 2px 12px rgba(0,0,0,.07); }.saved-icon { background:#777; }
 .copy-card { background:rgba(255,255,255,.9); border-radius:16px; transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .3s ease; animation:cardIn .4s cubic-bezier(.22,1,.36,1) both; }.copy-card:hover { transform:translateY(-3px); box-shadow:0 14px 32px rgba(0,0,0,.07); }.copy-platform,.copy-actions button { border-radius:999px; }.formatted-copy { white-space:pre-line; }
 .hot-list { display:grid; gap:8px; }.hot-card { display:grid; grid-template-columns:34px 1fr auto; align-items:center; gap:11px; background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px 12px 12px 10px; transition:transform .35s cubic-bezier(.22,1,.36,1),box-shadow .3s ease; animation:cardIn .4s cubic-bezier(.22,1,.36,1) both; }.hot-card:hover { transform:translateY(-2px); box-shadow:0 10px 26px rgba(0,0,0,.06); }.hot-rank { width:28px; height:28px; border-radius:9px; background:#f1f1ef; display:grid; place-items:center; font-size:9px; font-weight:700; }.hot-card:nth-child(-n+3) .hot-rank { background:#171717; color:#fff; }.hot-card h3 { margin:0; font-size:12px; font-weight:650; }.hot-card p { margin:5px 0 0; color:#aaa; font-size:9px; }.hot-card button { border:0; background:#f1f1ef; border-radius:999px; padding:7px 10px; font-size:9px; transition:.2s ease; }.hot-card button:hover { background:#171717; color:#fff; }
@@ -106,3 +106,16 @@ html,body { background:#f5f5f7; }
 .drop-surface { position:absolute; inset:4px; z-index:12; pointer-events:none; overflow:hidden; border:1px solid rgba(0,0,0,.14); border-radius:10px; background:repeating-linear-gradient(to bottom,rgba(255,255,255,.94) 0,rgba(255,255,255,.94) calc(25% - 1px),rgba(0,0,0,.08) 25%); box-shadow:0 12px 30px rgba(0,0,0,.14); backdrop-filter:blur(12px); }
 .drop-range { position:absolute; right:7px; color:#888; font-size:7px; font-variant-numeric:tabular-nums; }.drop-range.top { top:5px; }.drop-range.bottom { bottom:5px; }
 .drop-time-indicator { position:absolute; left:6px; right:6px; height:2px; transform:translateY(-50%); background:#171717; border-radius:999px; box-shadow:0 0 0 3px rgba(255,255,255,.72); transition:top .05s linear; }.drop-time-indicator:before { content:""; position:absolute; left:-1px; top:50%; width:7px; height:7px; border-radius:50%; background:#171717; transform:translateY(-50%); }.drop-time-indicator b { position:absolute; left:9px; top:50%; transform:translateY(-50%); background:#171717; color:#fff; border-radius:999px; padding:3px 7px; font-size:8px; font-variant-numeric:tabular-nums; box-shadow:0 4px 12px rgba(0,0,0,.2); }
+
+/* Visible 24-hour timeline: card position is its saved time */
+.schedule-tip em { margin-left:0; }
+.day-row { min-height:176px; }
+.day-time-scale { position:absolute; top:58px; right:10px; bottom:9px; display:flex; flex-direction:column; justify-content:space-between; color:#b0b0ab; font-size:7px; font-weight:600; font-variant-numeric:tabular-nums; }
+.timeline-cell { min-height:176px; padding:0; background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(25% - 1px),rgba(0,0,0,.055) 25%); }
+.timeline-cell .task-card { position:absolute; left:7px; right:7px; z-index:3; width:auto; min-height:38px; margin:0; padding:8px 10px; grid-template-columns:11px auto minmax(0,1fr); box-shadow:0 4px 12px rgba(0,0,0,.07); }
+.timeline-cell .task-card+.task-card { margin-top:0; }
+.timeline-cell .task-card.touch-dragging { pointer-events:auto; opacity:.25; }
+.timeline-add { position:absolute; right:7px; bottom:6px; z-index:2; width:24px; height:24px; border:1px solid #d7d7d2; border-radius:50%; background:rgba(255,255,255,.88); color:#777; font-size:13px; opacity:0; transition:.2s ease; }
+.timeline-cell:hover .timeline-add { opacity:1; }.timeline-add:hover { background:#171717; color:#fff; border-color:#171717; transform:scale(1.08); }
+.drop-surface { inset:3px; }
+@media (max-width:680px) { .timeline-cell { min-height:176px; padding:0 8px; }.timeline-cell .task-card { left:42px; right:8px; }.day-time-scale { display:none; }.timeline-add { opacity:1; } }

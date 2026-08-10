@@ -49,6 +49,12 @@ function getDropPreview(x: number, y: number): DropPreview | null {
   };
 }
 
+function taskTop(time: string) {
+  const [hour, minute] = time.split(":").map(Number);
+  const ratio = Math.max(0, Math.min(1, ((hour || 0) * 60 + (minute || 0)) / 1435));
+  return `calc(4px + ${ratio * 100}% - ${ratio * 44}px)`;
+}
+
 const defaultWeeks = [makeWeek(baseWeekId, 0)];
 const seedPeople = ["星岩", "大强"];
 const seedTasks: Task[] = [
@@ -75,6 +81,7 @@ export function Scheduler() {
   const [draggingTaskId, setDraggingTaskId] = useState<number | null>(null);
   const [touchDrag, setTouchDrag] = useState<PointerDragState | null>(null);
   const pointerDragRef = useRef<PointerDragState | null>(null);
+  const ignoreClickUntilRef = useRef(0);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [copyModal, setCopyModal] = useState(false);
   const [toast, setToast] = useState("");
@@ -103,7 +110,6 @@ export function Scheduler() {
 
   const selectedWeek = weeks.find(week => week.id === selectedWeekId) ?? weeks[0];
   const weekTasks = useMemo(() => tasks.filter(task => task.weekId === selectedWeekId), [tasks, selectedWeekId]);
-  const confirmedCount = weekTasks.filter(task => task.status === "confirmed").length;
   const gridStyle = { gridTemplateColumns: `88px repeat(${people.length}, minmax(150px, 1fr))` };
   const saveTasks = (next: Task[]) => { setTasks(next); localStorage.setItem("shooting-schedule-tasks", JSON.stringify(next)); };
   const saveCopies = (next: CopyItem[]) => { setCopies(next); localStorage.setItem("shooting-copy-library", JSON.stringify(next)); };
@@ -144,7 +150,7 @@ export function Scheduler() {
   };
   const addTask = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const data = new FormData(event.currentTarget);
-    const values = { weekId: selectedWeekId, day: Number(data.get("day")), person: String(data.get("person")), time: String(data.get("time")), title: String(data.get("title")), status: data.get("status") as Status };
+    const values = { weekId: selectedWeekId, day: Number(data.get("day")), person: String(data.get("person")), time: String(data.get("time")), title: String(data.get("title")), status: tasks.find(task => task.id === taskModal.taskId)?.status ?? "pending" as Status };
     if (taskModal.taskId) { saveTasks(tasks.map(task => task.id === taskModal.taskId ? { ...task, ...values } : task)); setToast("拍摄安排已更新"); }
     else { saveTasks([...tasks, { id: Date.now(), ...values }]); setToast(`已加入${selectedWeek.label}排期`); }
     setTaskModal({ ...taskModal, open: false });
@@ -173,7 +179,7 @@ export function Scheduler() {
   const moveTouchDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const current = pointerDragRef.current;
     if (!current || current.pointerId !== event.pointerId) return;
-    const active = current.active || Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 8;
+    const active = current.active || Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 2;
     if (active) { event.preventDefault(); setDraggingTaskId(current.taskId); setDropPreview(getDropPreview(event.clientX, event.clientY)); }
     const next = { ...current, x: event.clientX, y: event.clientY, active };
     pointerDragRef.current = next; setTouchDrag(next);
@@ -183,6 +189,7 @@ export function Scheduler() {
     if (!current || current.pointerId !== event.pointerId) return;
     if (current.active) {
       event.preventDefault(); event.stopPropagation();
+      ignoreClickUntilRef.current = Date.now() + 350;
       const preview = getDropPreview(event.clientX, event.clientY);
       const weekDrop = document.elementsFromPoint(event.clientX, event.clientY)
         .map(element => (element as HTMLElement).closest<HTMLElement>("[data-drop-week]"))
@@ -198,14 +205,14 @@ export function Scheduler() {
     <header className="topbar"><div className="brand"><span className="brand-dot" />搞点视频拍拍</div><div className="top-note"><span className="live-dot" /> 多周拍摄工作台</div></header>
     <div className="split-home">
       <section className="schedule-pane">
-        <div className="pane-heading"><div><p className="eyebrow">SCHEDULE · {selectedWeek.range}</p><h1>拍摄排期</h1><p className="subtitle">{selectedWeek.label}共 {weekTasks.length} 场 · {confirmedCount} 场已确认 · {people.length} 位摄影师</p></div><div className="heading-actions"><button className="outline-btn" onClick={() => setPeopleModal(true)}>管理摄影师</button><button className="primary-btn" onClick={() => setTaskModal({ open: true, day: 0, person: people[0], taskId: null })}>＋ 新增拍摄</button></div></div>
+        <div className="pane-heading"><div><p className="eyebrow">SCHEDULE · {selectedWeek.range}</p><h1>拍摄排期</h1><p className="subtitle">{selectedWeek.label}共 {weekTasks.length} 场 · {people.length} 位摄影师</p></div><div className="heading-actions"><button className="outline-btn" onClick={() => setPeopleModal(true)}>管理摄影师</button><button className="primary-btn" onClick={() => setTaskModal({ open: true, day: 0, person: people[0], taskId: null })}>＋ 新增拍摄</button></div></div>
         <div className="week-rail"><div className="week-tabs">{weeks.map(week => <button key={week.id} data-drop-week={week.id} className={`${selectedWeekId === week.id ? "active" : ""} ${draggingTaskId ? "drop-ready" : ""}`} onClick={() => setSelectedWeekId(week.id)}><b>{week.label}</b><span>{week.range}</span></button>)}</div><div className="week-actions"><button className="remove-week" onClick={removeSelectedWeek}>− 删除本周</button><button className="add-week" onClick={addWeek}>＋ 添加下一周</button></div></div>
-        <div className="schedule-tip"><span className="legend-black">已确认</span><span className="legend-white">待确认</span><em>{draggingTaskId ? (dropPreview ? `松手放到 ${dropPreview.dayLabel} ${dropPreview.time} · ${dropPreview.person}` : "拖到任意日期的任意位置") : "拖动任务可调整日期、摄影师与任意时间 · 点击可编辑"}</em></div>
+        <div className="schedule-tip"><em>{draggingTaskId ? (dropPreview ? `松手放到 ${dropPreview.dayLabel} ${dropPreview.time} · ${dropPreview.person}` : "拖到任意日期的任意位置") : "按住任意卡片即可拖动 · 纵向位置对应全天时间"}</em></div>
         <div className="schedule-scroll" key={selectedWeekId}><div className="schedule dynamic-schedule">
           <div className="schedule-head" style={gridStyle}><div>日期</div>{people.map(person => <div key={person}>{person}</div>)}</div>
           {selectedWeek.days.map((day, dayIndex) => <div className={`day-row ${selectedWeekId === baseWeekId && dayIndex === 0 ? "is-today" : ""}`} style={gridStyle} key={day.weekday}>
-            <div className="day-label"><b>{day.weekday}</b><span>{day.date}</span>{selectedWeekId === baseWeekId && dayIndex === 0 && <i>今天</i>}</div>
-            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); const isPreview = dropPreview?.weekId === selectedWeekId && dropPreview.day === dayIndex && dropPreview.person === person; return <div className={`person-cell ${draggingTaskId ? "is-drop-zone" : ""} ${isPreview ? "is-drop-preview" : ""}`} data-drop-cell="true" data-week-id={selectedWeekId} data-day={dayIndex} data-day-label={day.weekday} data-person={person} key={person}>{list.map(task => <button type="button" draggable={false} data-task-id={task.id} className={`task-card ${task.status} ${draggingTaskId === task.id ? "dragging" : ""} ${touchDrag?.active && touchDrag.taskId === task.id ? "touch-dragging" : ""}`} onPointerDown={event => beginTouchDrag(event, task.id)} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={() => { pointerDragRef.current = null; setTouchDrag(null); setDraggingTaskId(null); setDropPreview(null); }} onClick={() => setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id })} key={task.id}><span className="drag-grip" aria-hidden="true">⋮⋮</span><span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small></button>)}{isPreview && dropPreview && <div className="drop-surface" aria-hidden="true"><span className="drop-range top">00:00</span><span className="drop-range bottom">23:55</span><div className="drop-time-indicator" style={{ top: `${(dropPreview.minute / 1435) * 100}%` }}><b>{dropPreview.time}</b></div></div>}<button className={`empty-cell add-more ${list.length ? "has-tasks" : ""}`} onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>{list.length ? "＋ 再加一场" : "＋ 添加安排"}</button></div>; })}
+            <div className="day-label"><b>{day.weekday}</b><span>{day.date}</span>{selectedWeekId === baseWeekId && dayIndex === 0 && <i>今天</i>}<div className="day-time-scale" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
+            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); const isPreview = dropPreview?.weekId === selectedWeekId && dropPreview.day === dayIndex && dropPreview.person === person; return <div className={`person-cell timeline-cell ${draggingTaskId ? "is-drop-zone" : ""} ${isPreview ? "is-drop-preview" : ""}`} data-drop-cell="true" data-week-id={selectedWeekId} data-day={dayIndex} data-day-label={day.weekday} data-person={person} key={person}>{list.map(task => <button type="button" draggable={false} data-task-id={task.id} style={{ top: taskTop(task.time) }} className={`task-card ${draggingTaskId === task.id ? "dragging" : ""} ${touchDrag?.active && touchDrag.taskId === task.id ? "touch-dragging" : ""}`} onPointerDown={event => beginTouchDrag(event, task.id)} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={() => { pointerDragRef.current = null; setTouchDrag(null); setDraggingTaskId(null); setDropPreview(null); }} onClick={() => { if (Date.now() < ignoreClickUntilRef.current) return; setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id }); }} key={task.id}><span className="drag-grip" aria-hidden="true">⋮⋮</span><span className="task-time">{task.time}</span><strong>{task.title}</strong></button>)}{isPreview && dropPreview && <div className="drop-surface" aria-hidden="true"><span className="drop-range top">00:00</span><span className="drop-range bottom">23:55</span><div className="drop-time-indicator" style={{ top: `${(dropPreview.minute / 1435) * 100}%` }}><b>{dropPreview.time}</b></div></div>}<button className="timeline-add" onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>＋</button></div>; })}
           </div>)}
         </div></div>
         <p className="footnote">具体拍摄时间以视频群内最终通告为准 · 改期请至少提前两天协调</p>
@@ -219,7 +226,7 @@ export function Scheduler() {
     </div>
   </section>
 
-  {taskModal.open && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setTaskModal({ ...taskModal, open: false })}><form className="modal" onSubmit={addTask}><div className="modal-title"><div><p className="eyebrow">{editingTask ? "EDIT SHOOT" : "NEW SHOOT"} · {selectedWeek.label}</p><h2>{editingTask ? "编辑拍摄安排" : "新增拍摄安排"}</h2></div><button type="button" className="close" onClick={() => setTaskModal({ ...taskModal, open: false })}>×</button></div><div className="form-grid"><div className="field full"><label>主播 · 内容 / 嘉宾</label><input name="title" placeholder="例如：小羊 · 新品口播" defaultValue={editingTask?.title ?? ""} required autoFocus /></div><div className="field"><label>拍摄日期</label><select name="day" defaultValue={editingTask?.day ?? taskModal.day}>{selectedWeek.days.map((day, index) => <option value={index} key={day.weekday}>{day.weekday} · {day.date}</option>)}</select></div><div className="field"><label>拍摄时间</label><input name="time" type="time" defaultValue={editingTask?.time ?? "16:00"} required /></div><div className="field"><label>摄影师</label><select name="person" defaultValue={editingTask?.person ?? taskModal.person}>{people.map(person => <option key={person}>{person}</option>)}</select></div><div className="field"><label>状态</label><select name="status" defaultValue={editingTask?.status ?? "pending"}><option value="pending">待确认</option><option value="confirmed">已确认</option></select></div></div><div className={`modal-actions ${editingTask ? "editing-actions" : ""}`}>{editingTask && <button type="button" className="delete-btn" onClick={() => { saveTasks(tasks.filter(task => task.id !== editingTask.id)); setTaskModal({ ...taskModal, open: false }); setToast("拍摄安排已删除"); }}>删除安排</button>}<span className="action-spacer" /><button type="button" className="cancel-btn" onClick={() => setTaskModal({ ...taskModal, open: false })}>取消</button><button className="primary-btn">{editingTask ? "保存更改" : "加入排期"}</button></div></form></div>}
+  {taskModal.open && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setTaskModal({ ...taskModal, open: false })}><form className="modal" onSubmit={addTask}><div className="modal-title"><div><p className="eyebrow">{editingTask ? "EDIT SHOOT" : "NEW SHOOT"} · {selectedWeek.label}</p><h2>{editingTask ? "编辑拍摄安排" : "新增拍摄安排"}</h2></div><button type="button" className="close" onClick={() => setTaskModal({ ...taskModal, open: false })}>×</button></div><div className="form-grid"><div className="field full"><label>主播 · 内容 / 嘉宾</label><input name="title" placeholder="例如：小羊 · 新品口播" defaultValue={editingTask?.title ?? ""} required autoFocus /></div><div className="field"><label>拍摄日期</label><select name="day" defaultValue={editingTask?.day ?? taskModal.day}>{selectedWeek.days.map((day, index) => <option value={index} key={day.weekday}>{day.weekday} · {day.date}</option>)}</select></div><div className="field"><label>拍摄时间</label><input name="time" type="time" defaultValue={editingTask?.time ?? "16:00"} required /></div><div className="field"><label>摄影师</label><select name="person" defaultValue={editingTask?.person ?? taskModal.person}>{people.map(person => <option key={person}>{person}</option>)}</select></div></div><div className={`modal-actions ${editingTask ? "editing-actions" : ""}`}>{editingTask && <button type="button" className="delete-btn" onClick={() => { saveTasks(tasks.filter(task => task.id !== editingTask.id)); setTaskModal({ ...taskModal, open: false }); setToast("拍摄安排已删除"); }}>删除安排</button>}<span className="action-spacer" /><button type="button" className="cancel-btn" onClick={() => setTaskModal({ ...taskModal, open: false })}>取消</button><button className="primary-btn">{editingTask ? "保存更改" : "加入排期"}</button></div></form></div>}
 
   {peopleModal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setPeopleModal(false)}><div className="modal people-modal"><div className="modal-title"><div><p className="eyebrow">TEAM</p><h2>管理摄影师</h2><p className="subtitle">可批量添加，也可勾选多位后统一移除。</p></div><button className="close" onClick={() => setPeopleModal(false)}>×</button></div><div className="people-toolbar"><button onClick={() => setSelectedPeople(selectedPeople.length === people.length ? [] : [...people])}>{selectedPeople.length === people.length ? "取消全选" : "全选"}</button><span>已选 {selectedPeople.length} 位</span><button className="bulk-remove" onClick={removeSelectedPeople}>移除所选</button></div><div className="people-list">{people.map(person => <label className={`people-item ${selectedPeople.includes(person) ? "selected" : ""}`} key={person}><input type="checkbox" checked={selectedPeople.includes(person)} onChange={() => setSelectedPeople(selectedPeople.includes(person) ? selectedPeople.filter(name => name !== person) : [...selectedPeople, person])} /><span className="person-avatar">{person.slice(-1)}</span><div><b>{person}</b><small>{tasks.filter(task => task.person === person).length} 条拍摄安排</small></div></label>)}</div><form className="add-person-form" onSubmit={addPerson}><input name="name" placeholder="输入多个姓名，用逗号或空格分隔" required /><button className="primary-btn">＋ 批量添加</button></form></div></div>}
 
