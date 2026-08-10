@@ -1,6 +1,6 @@
 "use client";
 
-import { DragEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import { DragEvent, FormEvent, PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from "react";
 
 type Status = "confirmed" | "pending";
 type Task = { id: number; weekId: string; day: number; person: string; time: string; title: string; status: Status };
@@ -52,6 +52,7 @@ export function Scheduler() {
   const [peopleModal, setPeopleModal] = useState(false);
   const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
   const [draggingTaskId, setDraggingTaskId] = useState<number | null>(null);
+  const [touchDrag, setTouchDrag] = useState<{ taskId: number; pointerId: number; startX: number; startY: number; x: number; y: number; active: boolean } | null>(null);
   const [copyModal, setCopyModal] = useState(false);
   const [toast, setToast] = useState("");
 
@@ -135,14 +136,41 @@ export function Scheduler() {
   };
   const copyText = async (item: CopyItem) => { await navigator.clipboard.writeText(`${item.title}\n\n${item.content}\n\n${item.tags}`); setToast("文案已复制"); };
   const editingTask = taskModal.taskId ? tasks.find(task => task.id === taskModal.taskId) : undefined;
+  const applyTaskMove = (id: number, changes: Partial<Pick<Task, "weekId" | "day" | "person" | "time">>, message: string) => {
+    saveTasks(tasks.map(task => task.id === id ? { ...task, ...changes } : task));
+    if (changes.weekId) setSelectedWeekId(changes.weekId);
+    setDraggingTaskId(null); setToast(message);
+  };
   const beginDrag = (event: DragEvent<HTMLButtonElement>, taskId: number) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(taskId)); setDraggingTaskId(taskId); };
   const dropTask = (event: DragEvent, changes: Partial<Pick<Task, "weekId" | "day" | "person" | "time">>, message: string) => {
     event.preventDefault(); event.stopPropagation();
     const id = draggingTaskId ?? Number(event.dataTransfer.getData("text/plain"));
     if (!id) return;
-    saveTasks(tasks.map(task => task.id === id ? { ...task, ...changes } : task));
-    if (changes.weekId) setSelectedWeekId(changes.weekId);
-    setDraggingTaskId(null); setToast(message);
+    applyTaskMove(id, changes, message);
+  };
+  const beginTouchDrag = (event: ReactPointerEvent<HTMLButtonElement>, taskId: number) => {
+    if (event.pointerType === "mouse") return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setTouchDrag({ taskId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, active: false });
+  };
+  const moveTouchDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!touchDrag || touchDrag.pointerId !== event.pointerId) return;
+    const active = touchDrag.active || Math.hypot(event.clientX - touchDrag.startX, event.clientY - touchDrag.startY) > 8;
+    if (active) { event.preventDefault(); setDraggingTaskId(touchDrag.taskId); }
+    setTouchDrag({ ...touchDrag, x: event.clientX, y: event.clientY, active });
+  };
+  const endTouchDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!touchDrag || touchDrag.pointerId !== event.pointerId) return;
+    if (touchDrag.active) {
+      event.preventDefault(); event.stopPropagation();
+      const target = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
+      const drop = target?.closest<HTMLElement>("[data-drop-time], [data-drop-cell], [data-drop-week]");
+      if (drop?.dataset.dropTime) applyTaskMove(touchDrag.taskId, { weekId: drop.dataset.weekId, day: Number(drop.dataset.day), person: drop.dataset.person, time: drop.dataset.dropTime }, `已调整到${drop.dataset.dayLabel} ${drop.dataset.dropTime} · ${drop.dataset.person}`);
+      else if (drop?.dataset.dropCell) applyTaskMove(touchDrag.taskId, { weekId: drop.dataset.weekId, day: Number(drop.dataset.day), person: drop.dataset.person }, `已移动到${drop.dataset.dayLabel} · ${drop.dataset.person}`);
+      else if (drop?.dataset.dropWeek) applyTaskMove(touchDrag.taskId, { weekId: drop.dataset.dropWeek }, "任务拍摄周期已调整");
+      else setDraggingTaskId(null);
+    }
+    setTouchDrag(null);
   };
 
   return <main className="app-shell"><section className="workspace">
@@ -150,13 +178,13 @@ export function Scheduler() {
     <div className="split-home">
       <section className="schedule-pane">
         <div className="pane-heading"><div><p className="eyebrow">SCHEDULE · {selectedWeek.range}</p><h1>拍摄排期</h1><p className="subtitle">{selectedWeek.label}共 {weekTasks.length} 场 · {confirmedCount} 场已确认 · {people.length} 位摄影师</p></div><div className="heading-actions"><button className="outline-btn" onClick={() => setPeopleModal(true)}>管理摄影师</button><button className="primary-btn" onClick={() => setTaskModal({ open: true, day: 0, person: people[0], taskId: null })}>＋ 新增拍摄</button></div></div>
-        <div className="week-rail"><div className="week-tabs">{weeks.map(week => <button key={week.id} className={`${selectedWeekId === week.id ? "active" : ""} ${draggingTaskId ? "drop-ready" : ""}`} onClick={() => setSelectedWeekId(week.id)} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: week.id }, `任务已移动到${week.label}`)}><b>{week.label}</b><span>{week.range}</span></button>)}</div><div className="week-actions"><button className="remove-week" onClick={removeSelectedWeek}>− 删除本周</button><button className="add-week" onClick={addWeek}>＋ 添加下一周</button></div></div>
+        <div className="week-rail"><div className="week-tabs">{weeks.map(week => <button key={week.id} data-drop-week={week.id} className={`${selectedWeekId === week.id ? "active" : ""} ${draggingTaskId ? "drop-ready" : ""}`} onClick={() => setSelectedWeekId(week.id)} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: week.id }, `任务已移动到${week.label}`)}><b>{week.label}</b><span>{week.range}</span></button>)}</div><div className="week-actions"><button className="remove-week" onClick={removeSelectedWeek}>− 删除本周</button><button className="add-week" onClick={addWeek}>＋ 添加下一周</button></div></div>
         <div className="schedule-tip"><span className="legend-black">已确认</span><span className="legend-white">待确认</span><em>{draggingTaskId ? "拖到时间点或其他周即可调整" : "拖动任务可调整时间与周期 · 点击可编辑"}</em></div>
         <div className="schedule-scroll" key={selectedWeekId}><div className="schedule dynamic-schedule">
           <div className="schedule-head" style={gridStyle}><div>日期</div>{people.map(person => <div key={person}>{person}</div>)}</div>
           {selectedWeek.days.map((day, dayIndex) => <div className={`day-row ${selectedWeekId === baseWeekId && dayIndex === 0 ? "is-today" : ""}`} style={gridStyle} key={day.weekday}>
             <div className="day-label"><b>{day.weekday}</b><span>{day.date}</span>{selectedWeekId === baseWeekId && dayIndex === 0 && <i>今天</i>}</div>
-            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); return <div className={`person-cell ${draggingTaskId ? "is-drop-zone" : ""}`} data-person={person} key={person} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: selectedWeekId, day: dayIndex, person }, `已调整到${day.weekday} · ${person}`)}>{list.map(task => <button type="button" draggable className={`task-card ${task.status} ${draggingTaskId === task.id ? "dragging" : ""}`} onDragStart={event => beginDrag(event, task.id)} onDragEnd={() => setDraggingTaskId(null)} onClick={() => setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id })} key={task.id}><span className="drag-grip" aria-hidden="true">⋮⋮</span><span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small></button>)}{draggingTaskId && <div className="drop-times">{["10:00","14:00","16:00","20:00"].map(time => <div key={time} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: selectedWeekId, day: dayIndex, person, time }, `已调整到${day.weekday} ${time} · ${person}`)}>{time}</div>)}</div>}<button className={`empty-cell add-more ${list.length ? "has-tasks" : ""}`} onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>{list.length ? "＋ 再加一场" : "＋ 添加安排"}</button></div>; })}
+            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); return <div className={`person-cell ${draggingTaskId ? "is-drop-zone" : ""}`} data-drop-cell="true" data-week-id={selectedWeekId} data-day={dayIndex} data-day-label={day.weekday} data-person={person} key={person} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: selectedWeekId, day: dayIndex, person }, `已调整到${day.weekday} · ${person}`)}>{list.map(task => <button type="button" draggable={true} data-task-id={task.id} className={`task-card ${task.status} ${draggingTaskId === task.id ? "dragging" : ""} ${touchDrag?.active && touchDrag.taskId === task.id ? "touch-dragging" : ""}`} onDragStart={event => beginDrag(event, task.id)} onDragEnd={() => setDraggingTaskId(null)} onPointerDown={event => beginTouchDrag(event, task.id)} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={() => { setTouchDrag(null); setDraggingTaskId(null); }} onClick={() => setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id })} key={task.id}><span className="drag-grip" aria-hidden="true">⋮⋮</span><span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small></button>)}{draggingTaskId && <div className="drop-times">{["10:00","14:00","16:00","20:00"].map(time => <div key={time} data-drop-time={time} data-week-id={selectedWeekId} data-day={dayIndex} data-day-label={day.weekday} data-person={person} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: selectedWeekId, day: dayIndex, person, time }, `已调整到${day.weekday} ${time} · ${person}`)}>{time}</div>)}</div>}<button className={`empty-cell add-more ${list.length ? "has-tasks" : ""}`} onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>{list.length ? "＋ 再加一场" : "＋ 添加安排"}</button></div>; })}
           </div>)}
         </div></div>
         <p className="footnote">具体拍摄时间以视频群内最终通告为准 · 改期请至少提前两天协调</p>
@@ -176,5 +204,6 @@ export function Scheduler() {
 
   {copyModal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setCopyModal(false)}><form className="modal copy-modal" onSubmit={addCopy}><div className="modal-title"><div><p className="eyebrow">NEW COPY</p><h2>收集一条文案</h2></div><button type="button" className="close" onClick={() => setCopyModal(false)}>×</button></div><div className="form-grid"><div className="field full"><label>标题</label><input name="title" placeholder="给灵感起个名字" required /></div><div className="field full"><label>文案正文</label><textarea name="content" rows={6} placeholder="粘贴或写下文案内容……" required /></div><div className="field full"><label>话题标签</label><input name="tags" placeholder="#拍摄日常 #视频创作" /></div></div><div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setCopyModal(false)}>取消</button><button className="primary-btn">保存文案</button></div></form></div>}
   {toast && <div className="toast" role="status">{toast}</div>}
+  {touchDrag?.active && <div className="touch-drag-ghost" style={{ left: touchDrag.x, top: touchDrag.y }}>{tasks.find(task => task.id === touchDrag.taskId)?.title}<small>拖到目标位置</small></div>}
   </main>;
 }
