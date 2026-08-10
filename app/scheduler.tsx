@@ -50,6 +50,7 @@ export function Scheduler() {
   const [hotLoading, setHotLoading] = useState(true);
   const [taskModal, setTaskModal] = useState<{ open: boolean; day: number; person: string; taskId: number | null }>({ open: false, day: 0, person: seedPeople[0], taskId: null });
   const [peopleModal, setPeopleModal] = useState(false);
+  const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
   const [copyModal, setCopyModal] = useState(false);
   const [toast, setToast] = useState("");
 
@@ -91,17 +92,21 @@ export function Scheduler() {
     saveWeeks([...weeks, next]); setSelectedWeekId(next.id); setToast(`${next.label}已加入排期`);
   };
   const addPerson = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); const data = new FormData(event.currentTarget); const name = String(data.get("name")).trim();
-    if (!name || people.includes(name)) { setToast("摄影师姓名为空或已存在"); return; }
-    savePeople([...people, name]); setToast(`${name}已加入摄影师栏`); event.currentTarget.reset();
+    event.preventDefault(); const data = new FormData(event.currentTarget);
+    const names = String(data.get("name")).split(/[，,、\s]+/).map(name => name.trim()).filter(Boolean);
+    const fresh = [...new Set(names)].filter(name => !people.includes(name));
+    if (!fresh.length) { setToast("没有可新增的摄影师"); return; }
+    savePeople([...people, ...fresh]); setToast(`已新增 ${fresh.length} 位摄影师`); event.currentTarget.reset();
   };
-  const removePerson = (name: string) => {
-    if (people.length === 1) { setToast("至少保留一位摄影师"); return; }
-    const assigned = tasks.filter(task => task.person === name).length;
-    if (assigned && !window.confirm(`删除 ${name} 会同时删除其 ${assigned} 条拍摄安排，是否继续？`)) return;
-    savePeople(people.filter(person => person !== name)); saveTasks(tasks.filter(task => task.person !== name));
-    if (taskModal.person === name) setTaskModal({ ...taskModal, person: people.find(person => person !== name) ?? "" });
-    setToast(`${name}已移除`);
+  const removeSelectedPeople = () => {
+    if (!selectedPeople.length) { setToast("请先勾选要移除的摄影师"); return; }
+    if (people.length - selectedPeople.length < 1) { setToast("至少保留一位摄影师"); return; }
+    const assigned = tasks.filter(task => selectedPeople.includes(task.person)).length;
+    const message = assigned ? `移除所选 ${selectedPeople.length} 位摄影师会同时删除 ${assigned} 条拍摄安排，是否继续？` : `确认移除所选 ${selectedPeople.length} 位摄影师？`;
+    if (!window.confirm(message)) return;
+    savePeople(people.filter(person => !selectedPeople.includes(person)));
+    saveTasks(tasks.filter(task => !selectedPeople.includes(task.person)));
+    setSelectedPeople([]); setToast("所选摄影师已移除");
   };
   const addTask = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const data = new FormData(event.currentTarget);
@@ -132,7 +137,7 @@ export function Scheduler() {
           <div className="schedule-head" style={gridStyle}><div>日期</div>{people.map(person => <div key={person}>{person}</div>)}</div>
           {selectedWeek.days.map((day, dayIndex) => <div className={`day-row ${selectedWeekId === baseWeekId && dayIndex === 0 ? "is-today" : ""}`} style={gridStyle} key={day.weekday}>
             <div className="day-label"><b>{day.weekday}</b><span>{day.date}</span>{selectedWeekId === baseWeekId && dayIndex === 0 && <i>今天</i>}</div>
-            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person); return <div className="person-cell" data-person={person} key={person}>{list.length ? list.map(task => <button type="button" className={`task-card ${task.status}`} onClick={() => setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id })} key={task.id}><span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small></button>) : <button className="empty-cell" onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>＋</button>}</div>; })}
+            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); return <div className="person-cell" data-person={person} key={person}>{list.map(task => <button type="button" className={`task-card ${task.status}`} onClick={() => setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id })} key={task.id}><span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small></button>)}<button className={`empty-cell add-more ${list.length ? "has-tasks" : ""}`} onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>{list.length ? "＋ 再加一场" : "＋ 添加安排"}</button></div>; })}
           </div>)}
         </div></div>
         <p className="footnote">具体拍摄时间以视频群内最终通告为准 · 改期请至少提前两天协调</p>
@@ -148,7 +153,7 @@ export function Scheduler() {
 
   {taskModal.open && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setTaskModal({ ...taskModal, open: false })}><form className="modal" onSubmit={addTask}><div className="modal-title"><div><p className="eyebrow">{editingTask ? "EDIT SHOOT" : "NEW SHOOT"} · {selectedWeek.label}</p><h2>{editingTask ? "编辑拍摄安排" : "新增拍摄安排"}</h2></div><button type="button" className="close" onClick={() => setTaskModal({ ...taskModal, open: false })}>×</button></div><div className="form-grid"><div className="field full"><label>主播 · 内容 / 嘉宾</label><input name="title" placeholder="例如：小羊 · 新品口播" defaultValue={editingTask?.title ?? ""} required autoFocus /></div><div className="field"><label>拍摄日期</label><select name="day" defaultValue={editingTask?.day ?? taskModal.day}>{selectedWeek.days.map((day, index) => <option value={index} key={day.weekday}>{day.weekday} · {day.date}</option>)}</select></div><div className="field"><label>拍摄时间</label><input name="time" type="time" defaultValue={editingTask?.time ?? "16:00"} required /></div><div className="field"><label>摄影师</label><select name="person" defaultValue={editingTask?.person ?? taskModal.person}>{people.map(person => <option key={person}>{person}</option>)}</select></div><div className="field"><label>状态</label><select name="status" defaultValue={editingTask?.status ?? "pending"}><option value="pending">待确认</option><option value="confirmed">已确认</option></select></div></div><div className={`modal-actions ${editingTask ? "editing-actions" : ""}`}>{editingTask && <button type="button" className="delete-btn" onClick={() => { saveTasks(tasks.filter(task => task.id !== editingTask.id)); setTaskModal({ ...taskModal, open: false }); setToast("拍摄安排已删除"); }}>删除安排</button>}<span className="action-spacer" /><button type="button" className="cancel-btn" onClick={() => setTaskModal({ ...taskModal, open: false })}>取消</button><button className="primary-btn">{editingTask ? "保存更改" : "加入排期"}</button></div></form></div>}
 
-  {peopleModal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setPeopleModal(false)}><div className="modal people-modal"><div className="modal-title"><div><p className="eyebrow">TEAM</p><h2>管理摄影师</h2></div><button className="close" onClick={() => setPeopleModal(false)}>×</button></div><div className="people-list">{people.map((person, index) => <div className="people-item" key={person}><span className="person-avatar">{person.slice(-1)}</span><div><b>{person}</b><small>{tasks.filter(task => task.person === person).length} 条拍摄安排</small></div><button onClick={() => removePerson(person)} aria-label={`删除 ${person}`}>移除</button></div>)}</div><form className="add-person-form" onSubmit={addPerson}><input name="name" placeholder="输入摄影师姓名" required /><button className="primary-btn">＋ 添加栏位</button></form></div></div>}
+  {peopleModal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setPeopleModal(false)}><div className="modal people-modal"><div className="modal-title"><div><p className="eyebrow">TEAM</p><h2>管理摄影师</h2><p className="subtitle">可批量添加，也可勾选多位后统一移除。</p></div><button className="close" onClick={() => setPeopleModal(false)}>×</button></div><div className="people-toolbar"><button onClick={() => setSelectedPeople(selectedPeople.length === people.length ? [] : [...people])}>{selectedPeople.length === people.length ? "取消全选" : "全选"}</button><span>已选 {selectedPeople.length} 位</span><button className="bulk-remove" onClick={removeSelectedPeople}>移除所选</button></div><div className="people-list">{people.map(person => <label className={`people-item ${selectedPeople.includes(person) ? "selected" : ""}`} key={person}><input type="checkbox" checked={selectedPeople.includes(person)} onChange={() => setSelectedPeople(selectedPeople.includes(person) ? selectedPeople.filter(name => name !== person) : [...selectedPeople, person])} /><span className="person-avatar">{person.slice(-1)}</span><div><b>{person}</b><small>{tasks.filter(task => task.person === person).length} 条拍摄安排</small></div></label>)}</div><form className="add-person-form" onSubmit={addPerson}><input name="name" placeholder="输入多个姓名，用逗号或空格分隔" required /><button className="primary-btn">＋ 批量添加</button></form></div></div>}
 
   {copyModal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setCopyModal(false)}><form className="modal copy-modal" onSubmit={addCopy}><div className="modal-title"><div><p className="eyebrow">NEW COPY</p><h2>收集一条文案</h2></div><button type="button" className="close" onClick={() => setCopyModal(false)}>×</button></div><div className="form-grid"><div className="field full"><label>标题</label><input name="title" placeholder="给灵感起个名字" required /></div><div className="field full"><label>文案正文</label><textarea name="content" rows={6} placeholder="粘贴或写下文案内容……" required /></div><div className="field full"><label>话题标签</label><input name="tags" placeholder="#拍摄日常 #视频创作" /></div></div><div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setCopyModal(false)}>取消</button><button className="primary-btn">保存文案</button></div></form></div>}
   {toast && <div className="toast" role="status">{toast}</div>}

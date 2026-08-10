@@ -79,3 +79,8 @@ html,body { background:#f5f5f7; }
 @keyframes modalPop { from { opacity:0; transform:translateY(24px) scale(.94); } to { opacity:1; transform:none; } }
 @keyframes fadeBackdrop { from { opacity:0; } to { opacity:1; } }
 @media (max-width:680px) { .heading-actions { flex-direction:column; align-items:stretch; }.week-rail { align-items:stretch; flex-direction:column; }.add-week { align-self:flex-start; }.dynamic-schedule { width:100%; }.add-person-form { grid-template-columns:1fr; } }
+
+/* Multiple shoots per slot and bulk team actions */
+.person-cell .add-more { display:block; min-height:28px; margin-top:6px; border:1px dashed #d8d8d4; color:#858580; background:rgba(247,247,245,.7); font-size:9px; opacity:.75; }.person-cell .add-more:hover { opacity:1; color:#171717; border-color:#aaa; background:#fff; }.person-cell .add-more.has-tasks { min-height:25px; }
+.people-toolbar { display:flex; align-items:center; gap:8px; padding:8px 0 11px; }.people-toolbar button { border:0; border-radius:999px; padding:6px 9px; background:#f1f1ef; font-size:9px; }.people-toolbar span { color:#999; font-size:9px; }.people-toolbar .bulk-remove { margin-left:auto; background:#171717; color:#fff; }.people-item { grid-template-columns:20px 38px 1fr; cursor:pointer; transition:transform .25s cubic-bezier(.22,1,.36,1),background .2s ease,border-color .2s ease; }.people-item:hover { transform:translateX(3px); }.people-item.selected { background:#f4f4f2; border-color:#aaa; }.people-item input { width:15px; height:15px; accent-color:#171717; cursor:pointer; }
+@media (max-width:680px) { .person-cell .add-more { display:block; margin-top:4px; } }
