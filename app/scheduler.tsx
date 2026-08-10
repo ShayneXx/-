@@ -182,23 +182,35 @@ export function Scheduler() {
   };
   const beginTouchDrag = (event: ReactPointerEvent<HTMLButtonElement>, taskId: number) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
     const next = { taskId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, active: false };
     pointerDragRef.current = next; setTouchDrag(next); setDropPreview(null);
   };
-  const moveTouchDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const current = pointerDragRef.current;
-    if (!current || current.pointerId !== event.pointerId) return;
-    const active = current.active || Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 2;
-    if (active) { event.preventDefault(); setDraggingTaskId(current.taskId); setDropPreview(getDropPreview(event.clientX, event.clientY)); }
-    const next = { ...current, x: event.clientX, y: event.clientY, active };
-    pointerDragRef.current = next; setTouchDrag(next);
-  };
-  const endTouchDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const current = pointerDragRef.current;
-    if (!current || current.pointerId !== event.pointerId) return;
-    if (current.active) {
-      event.preventDefault(); event.stopPropagation();
+
+  useEffect(() => {
+    const resetDrag = () => {
+      pointerDragRef.current = null;
+      setTouchDrag(null);
+      setDraggingTaskId(null);
+      setDropPreview(null);
+    };
+    const handlePointerMove = (event: PointerEvent) => {
+      const current = pointerDragRef.current;
+      if (!current || current.pointerId !== event.pointerId) return;
+      const active = current.active || Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 2;
+      if (active) {
+        event.preventDefault();
+        setDraggingTaskId(current.taskId);
+        setDropPreview(getDropPreview(event.clientX, event.clientY));
+      }
+      const next = { ...current, x: event.clientX, y: event.clientY, active };
+      pointerDragRef.current = next;
+      setTouchDrag(next);
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      const current = pointerDragRef.current;
+      if (!current || current.pointerId !== event.pointerId) return;
+      if (!current.active) { resetDrag(); return; }
+      event.preventDefault();
       ignoreClickUntilRef.current = Date.now() + 350;
       const preview = getDropPreview(event.clientX, event.clientY);
       const weekDrop = document.elementsFromPoint(event.clientX, event.clientY)
@@ -206,10 +218,20 @@ export function Scheduler() {
         .find((element): element is HTMLElement => Boolean(element));
       if (preview) applyTaskMove(current.taskId, { weekId: preview.weekId, day: preview.day, person: preview.person, time: preview.time }, `已调整到${preview.dayLabel} ${preview.time} · ${preview.person}`);
       else if (weekDrop?.dataset.dropWeek) applyTaskMove(current.taskId, { weekId: weekDrop.dataset.dropWeek }, "任务拍摄周期已调整");
-      else setDraggingTaskId(null);
-    }
-    pointerDragRef.current = null; setTouchDrag(null); setDropPreview(null);
-  };
+      else resetDrag();
+      pointerDragRef.current = null;
+      setTouchDrag(null);
+      setDropPreview(null);
+    };
+    window.addEventListener("pointermove", handlePointerMove, { passive: false });
+    window.addEventListener("pointerup", handlePointerUp, { passive: false });
+    window.addEventListener("pointercancel", resetDrag);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", resetDrag);
+    };
+  }, [tasks]);
 
   return <main className="app-shell"><section className="workspace">
     <header className="topbar"><div className="brand"><span className="brand-dot" />搞点视频拍拍</div><div className="top-note"><span className="live-dot" /> 多周拍摄工作台</div></header>
@@ -222,7 +244,7 @@ export function Scheduler() {
           <div className="schedule-head" style={gridStyle}><div>日期</div>{people.map(person => <div key={person}>{person}</div>)}</div>
           {selectedWeek.days.map((day, dayIndex) => <div className={`day-row ${selectedWeekId === baseWeekId && dayIndex === 0 ? "is-today" : ""}`} style={gridStyle} key={day.weekday}>
             <div className="day-label"><b>{day.weekday}</b><span>{day.date}</span>{selectedWeekId === baseWeekId && dayIndex === 0 && <i>今天</i>}<div className="day-time-scale" aria-hidden="true"><span>13:00</span><span>15:30</span><span>18:00</span><span>20:30</span><span>22:30</span></div></div>
-            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); const isPreview = dropPreview?.weekId === selectedWeekId && dropPreview.day === dayIndex && dropPreview.person === person; return <div className={`person-cell timeline-cell ${draggingTaskId ? "is-drop-zone" : ""} ${isPreview ? "is-drop-preview" : ""}`} data-drop-cell="true" data-week-id={selectedWeekId} data-day={dayIndex} data-day-label={day.weekday} data-person={person} key={person}>{list.map(task => <button type="button" draggable={false} data-task-id={task.id} style={{ top: taskTop(task.time) }} className={`task-card ${draggingTaskId === task.id ? "dragging" : ""} ${touchDrag?.active && touchDrag.taskId === task.id ? "touch-dragging" : ""}`} onPointerDown={event => beginTouchDrag(event, task.id)} onPointerMove={moveTouchDrag} onPointerUp={endTouchDrag} onPointerCancel={() => { pointerDragRef.current = null; setTouchDrag(null); setDraggingTaskId(null); setDropPreview(null); }} onClick={() => { if (Date.now() < ignoreClickUntilRef.current) return; setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id }); }} key={task.id}><span className="drag-grip" aria-hidden="true">⋮⋮</span><span className="task-time">{task.time}</span><strong>{task.title}</strong></button>)}{isPreview && dropPreview && <div className="drop-surface" aria-hidden="true"><span className="drop-range top">13:00</span><span className="drop-range bottom">22:30</span><div className="drop-time-indicator" style={{ top: `${((dropPreview.minute - timelineStart) / timelineDuration) * 100}%` }}><b>{dropPreview.time}</b></div></div>}<button className="timeline-add" onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>＋</button></div>; })}
+            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); const isPreview = dropPreview?.weekId === selectedWeekId && dropPreview.day === dayIndex && dropPreview.person === person; return <div className={`person-cell timeline-cell ${draggingTaskId ? "is-drop-zone" : ""} ${isPreview ? "is-drop-preview" : ""}`} data-drop-cell="true" data-week-id={selectedWeekId} data-day={dayIndex} data-day-label={day.weekday} data-person={person} key={person}>{list.map(task => <button type="button" draggable={false} data-task-id={task.id} style={{ top: taskTop(task.time) }} className={`task-card ${draggingTaskId === task.id ? "dragging" : ""} ${touchDrag?.active && touchDrag.taskId === task.id ? "touch-dragging" : ""}`} onPointerDown={event => beginTouchDrag(event, task.id)} onClick={() => { if (Date.now() < ignoreClickUntilRef.current) return; setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id }); }} key={task.id}><span className="drag-grip" aria-hidden="true">⋮⋮</span><span className="task-time">{task.time}</span><strong>{task.title}</strong></button>)}{isPreview && dropPreview && <div className="drop-surface" aria-hidden="true"><span className="drop-range top">13:00</span><span className="drop-range bottom">22:30</span><div className="drop-time-indicator" style={{ top: `${((dropPreview.minute - timelineStart) / timelineDuration) * 100}%` }}><b>{dropPreview.time}</b></div></div>}<button className="timeline-add" onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>＋</button></div>; })}
           </div>)}
         </div></div>
         <p className="footnote">具体拍摄时间以视频群内最终通告为准 · 改期请至少提前两天协调</p>
