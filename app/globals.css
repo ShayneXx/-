@@ -145,3 +145,7 @@ html,body { background:#f5f5f7; }
 .notice-reference-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin:0 15px 13px; }.notice-reference { min-width:0; padding:10px; border:1px solid #e6e6e2; border-radius:12px; background:#fafaf8; }.notice-reference>b { display:block; margin-bottom:8px; color:#555; font-size:9px; }.notice-reference .notice-image { margin:0 0 8px; }.notice-reference .notice-image img { height:150px; }.notice-reference .notice-video-add { margin:0; background:#fff; }.notice-video-control { margin:0 15px 15px; }
 @keyframes uploadPulse { 50% { opacity:.45; } }
 @media (max-width:480px) { .notice-asset-actions,.notice-reference-grid { grid-template-columns:1fr; }.notice-reference .notice-image img { height:auto; max-height:280px; } }
+
+/* Music and beauty inspiration rankings */
+.trend-tabs button { min-width:0; padding:7px 6px; gap:5px; font-size:9px; white-space:nowrap; }.trend-tabs .platform-icon { width:20px; height:20px; flex:0 0 20px; }.music-icon { background:#171717; }.beauty-icon { background:#777; }
+@media (max-width:680px) { .trend-tabs button { min-width:100px; } }
