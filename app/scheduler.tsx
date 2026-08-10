@@ -9,6 +9,8 @@ type HotItem = { rank: number; title: string; hot: number };
 type Week = { id: string; label: string; range: string; days: { weekday: string; date: string }[] };
 type PointerDragState = { taskId: number; pointerId: number; startX: number; startY: number; x: number; y: number; active: boolean };
 type DropPreview = { weekId: string; day: number; dayLabel: string; person: string; time: string; minute: number };
+type NoticeMeta = { talent: string; count: string; style: string; location: string; content: string };
+type NoticeVideo = { name: string; version: number };
 
 const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六"];
 const baseWeekId = "2026-08-10";
@@ -94,6 +96,12 @@ export function Scheduler() {
   const ignoreClickUntilRef = useRef(0);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [copyModal, setCopyModal] = useState(false);
+  const [editingNoticeId, setEditingNoticeId] = useState<number | null>(null);
+  const [noticeEdits, setNoticeEdits] = useState<Record<number, NoticeMeta>>({});
+  const [noticeOrder, setNoticeOrder] = useState<number[]>([]);
+  const [draggedNoticeId, setDraggedNoticeId] = useState<number | null>(null);
+  const [noticeVideos, setNoticeVideos] = useState<Record<number, NoticeVideo>>({});
+  const [videoUploadingId, setVideoUploadingId] = useState<number | null>(null);
   const [toast, setToast] = useState("");
 
   useEffect(() => {
@@ -102,10 +110,14 @@ export function Scheduler() {
       const savedPeople = localStorage.getItem("shooting-schedule-people");
       const savedTasks = localStorage.getItem("shooting-schedule-tasks");
       const savedCopies = localStorage.getItem("shooting-copy-library");
+      const savedNoticeEdits = localStorage.getItem("shooting-notice-edits");
+      const savedNoticeOrder = localStorage.getItem("shooting-notice-order");
       if (savedWeeks) setWeeks(JSON.parse(savedWeeks));
       if (savedPeople) setPeople(JSON.parse(savedPeople));
       if (savedTasks) setTasks((JSON.parse(savedTasks) as Omit<Task, "weekId">[]).map(task => ({ ...task, weekId: (task as Task).weekId ?? baseWeekId })));
       if (savedCopies) setCopies(JSON.parse(savedCopies));
+      if (savedNoticeEdits) setNoticeEdits(JSON.parse(savedNoticeEdits));
+      if (savedNoticeOrder) setNoticeOrder(JSON.parse(savedNoticeOrder));
     } catch { /* 保留示例数据 */ }
   }, []);
 
@@ -120,6 +132,18 @@ export function Scheduler() {
 
   const selectedWeek = weeks.find(week => week.id === selectedWeekId) ?? weeks[0];
   const weekTasks = useMemo(() => tasks.filter(task => task.weekId === selectedWeekId), [tasks, selectedWeekId]);
+  const orderedWeekTasks = useMemo(() => [...weekTasks].sort((a, b) => {
+    const aIndex = noticeOrder.indexOf(a.id); const bIndex = noticeOrder.indexOf(b.id);
+    if (aIndex >= 0 || bIndex >= 0) return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) - (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
+    return a.day - b.day || a.time.localeCompare(b.time);
+  }), [weekTasks, noticeOrder]);
+  useEffect(() => {
+    if (copyView !== "notice") return;
+    Promise.all(weekTasks.map(async task => {
+      const response = await fetch(`/api/notices/${task.id}/video`, { method: "HEAD" });
+      return response.ok ? [task.id, { name: decodeURIComponent(response.headers.get("x-video-name") ?? "拍摄参考视频"), version: Date.now() }] as const : null;
+    })).then(items => setNoticeVideos(Object.fromEntries(items.filter((item): item is NonNullable<typeof item> => Boolean(item))))).catch(() => undefined);
+  }, [copyView, selectedWeekId, weekTasks]);
   const gridStyle = { gridTemplateColumns: `88px repeat(${people.length}, minmax(150px, 1fr))` };
   const saveTasks = (next: Task[]) => { setTasks(next); localStorage.setItem("shooting-schedule-tasks", JSON.stringify(next)); };
   const saveCopies = (next: CopyItem[]) => { setCopies(next); localStorage.setItem("shooting-copy-library", JSON.stringify(next)); };
@@ -174,16 +198,45 @@ export function Scheduler() {
     saveCopies([{ id: Date.now(), title: `热点借势｜${keyword}`, content: `开头：今天大家都在聊「${keyword}」。\n\n切入：用一个反差画面或真实提问带出主题，再结合账号自身经历给出一个有用观点。\n\n收尾：你怎么看？评论区聊聊。`, tags: `#${keyword.slice(0, 12)} #抖音热点 #热点借势`, createdAt: "刚刚", source: `抖音热榜第 ${item.rank} 名` }, ...copies]); setCopyView("saved"); setToast("热点已整理成文案框架");
   };
   const copyText = async (item: CopyItem) => { await navigator.clipboard.writeText(`${item.title}\n\n${item.content}\n\n${item.tags}`); setToast("文案已复制"); };
+  const noticeMeta = (task: Task): NoticeMeta => {
+    const [talent, ...contentParts] = task.title.split(/\s*[·｜|]\s*/);
+    return noticeEdits[task.id] ?? { talent, count: "3", style: "剧情", location: "家中", content: contentParts.join(" · ") || task.title };
+  };
   const noticeText = (task: Task) => {
     const week = weeks.find(item => item.id === task.weekId) ?? selectedWeek;
     const day = week.days[task.day];
-    const [talent, ...contentParts] = task.title.split(/\s*[·｜|]\s*/);
-    const content = contentParts.join(" · ") || task.title;
-    return `拍摄达人：${talent}\n拍摄时间：${day.weekday} ${day.date.replace(".", "月")}日 ${task.time}\n拍摄条数：3\n拍摄风格：剧情\n拍摄地点：家中\n摄影师：${task.person}\n\n拍摄内容：${content}`;
+    const meta = noticeMeta(task);
+    return `拍摄达人：${meta.talent}\n拍摄时间：${day.weekday} ${day.date.replace(".", "月")}日 ${task.time}\n拍摄条数：${meta.count}\n拍摄风格：${meta.style}\n拍摄地点：${meta.location}\n摄影师：${task.person}\n\n拍摄内容：${meta.content}`;
   };
   const copyNotice = async (task: Task) => { await navigator.clipboard.writeText(noticeText(task)); setToast("拍摄通告已复制"); };
-  const copyAllNotices = async () => { await navigator.clipboard.writeText(weekTasks.map(noticeText).join("\n\n————————\n\n")); setToast("本周全部通告已复制"); };
+  const copyAllNotices = async () => { await navigator.clipboard.writeText(orderedWeekTasks.map(noticeText).join("\n\n————————\n\n")); setToast("本周全部通告已复制"); };
+  const saveNoticeEdit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); if (!editingNoticeId) return;
+    const data = new FormData(event.currentTarget);
+    const next = { ...noticeEdits, [editingNoticeId]: { talent: String(data.get("talent")), count: String(data.get("count")), style: String(data.get("style")), location: String(data.get("location")), content: String(data.get("content")) } };
+    setNoticeEdits(next); localStorage.setItem("shooting-notice-edits", JSON.stringify(next)); setEditingNoticeId(null); setToast("通告内容已更新");
+  };
+  const reorderNotice = (targetId: number) => {
+    if (!draggedNoticeId || draggedNoticeId === targetId) return;
+    const ids = orderedWeekTasks.map(task => task.id).filter(id => id !== draggedNoticeId);
+    ids.splice(ids.indexOf(targetId), 0, draggedNoticeId);
+    setNoticeOrder(ids); localStorage.setItem("shooting-notice-order", JSON.stringify(ids)); setDraggedNoticeId(null); setToast("通告顺序已调整");
+  };
+  const uploadNoticeVideo = async (taskId: number, file?: File) => {
+    if (!file) return; setVideoUploadingId(taskId);
+    try {
+      const response = await fetch(`/api/notices/${taskId}/video`, { method: "PUT", headers: { "Content-Type": file.type, "X-Video-Name": encodeURIComponent(file.name) }, body: file });
+      const result = await response.json() as { error?: string }; if (!response.ok) throw new Error(result.error || "视频上传失败");
+      setNoticeVideos(current => ({ ...current, [taskId]: { name: file.name, version: Date.now() } })); setToast("视频已添加到通告");
+    } catch (error) { setToast(error instanceof Error ? error.message : "视频上传失败"); }
+    finally { setVideoUploadingId(null); }
+  };
+  const deleteNoticeVideo = async (taskId: number) => {
+    await fetch(`/api/notices/${taskId}/video`, { method: "DELETE" });
+    setNoticeVideos(current => { const next = { ...current }; delete next[taskId]; return next; }); setToast("通告视频已删除");
+  };
   const editingTask = taskModal.taskId ? tasks.find(task => task.id === taskModal.taskId) : undefined;
+  const editingNoticeTask = editingNoticeId ? tasks.find(task => task.id === editingNoticeId) : undefined;
   const applyTaskMove = (id: number, changes: Partial<Pick<Task, "weekId" | "day" | "person" | "time">>, message: string) => {
     saveTasks(tasks.map(task => task.id === id ? { ...task, ...changes } : task));
     if (changes.weekId) setSelectedWeekId(changes.weekId);
@@ -263,12 +316,14 @@ export function Scheduler() {
         <div className="platform-tabs" role="tablist"><button className={copyView === "hot" ? "active" : ""} onClick={() => setCopyView("hot")}><span className="platform-icon douyin">热</span>今日热榜<b>{hotItems.length}</b></button><button className={copyView === "saved" ? "active" : ""} onClick={() => setCopyView("saved")}><span className="platform-icon saved-icon">稿</span>已整理<b>{copies.length}</b></button><button className={copyView === "notice" ? "active" : ""} onClick={() => setCopyView("notice")}><span className="platform-icon notice-icon">告</span>拍摄通告<b>{weekTasks.length}</b></button></div>
         <div className="copy-list">{copyView === "hot" && (hotLoading ? <div className="hot-skeleton">{[1,2,3,4,5].map(i => <i key={i} />)}</div> : hotItems.length ? <div className="hot-list">{hotItems.map(item => <article className="hot-card" key={`${item.rank}-${item.title}`}><span className="hot-rank">{String(item.rank).padStart(2,"0")}</span><div><h3>{item.title}</h3><p>{(item.hot / 10000).toFixed(1)} 万热度</p></div><button onClick={() => organizeHot(item)}>整理</button></article>)}</div> : <div className="copy-empty"><span>↻</span><h3>热点暂时不可用</h3><p>稍后刷新，或先手动收集文案。</p><button onClick={() => setCopyModal(true)}>手动收集</button></div>)}
         {copyView === "saved" && (copies.length ? <><button className="manual-add" onClick={() => setCopyModal(true)}>＋ 手动收集一条</button>{copies.map(item => <article className="copy-card" key={item.id}><div className="copy-card-top"><span className="copy-platform">{item.source ?? "抖音热点"}</span><span>{item.createdAt}</span></div><h3>{item.title}</h3><p className="formatted-copy">{item.content}</p><div className="copy-tags">{item.tags}</div><div className="copy-actions"><button onClick={() => copyText(item)}>复制全文</button><button onClick={() => { saveCopies(copies.filter(copy => copy.id !== item.id)); setToast("文案已删除"); }}>删除</button></div></article>)}</> : <div className="copy-empty"><span>＋</span><h3>还没有整理好的文案</h3><p>从今日热榜选一个话题，生成拍摄框架。</p><button onClick={() => setCopyView("hot")}>去看热榜</button></div>)}
-        {copyView === "notice" && (weekTasks.length ? <div className="notice-list"><button className="copy-all-notices" onClick={copyAllNotices}>复制本周全部通告</button>{[...weekTasks].sort((a, b) => a.day - b.day || a.time.localeCompare(b.time)).map(task => { const day = selectedWeek.days[task.day]; const [talent, ...contentParts] = task.title.split(/\s*[·｜|]\s*/); return <article className="notice-card" key={task.id}><div className="notice-card-head"><div><span>SHOOT NOTICE</span><b>{day.weekday} · {day.date}</b></div><button onClick={() => copyNotice(task)}>复制通告</button></div><div className="notice-body"><p><span>拍摄达人</span><strong>{talent}</strong></p><p><span>拍摄时间</span><strong>{day.weekday} {day.date.replace(".", "月")}日 {task.time}</strong></p><p><span>拍摄条数</span><strong>3</strong></p><p><span>拍摄风格</span><strong>剧情</strong></p><p><span>拍摄地点</span><strong>家中</strong></p><p><span>摄影师</span><strong>{task.person}</strong></p></div><div className="notice-content"><span>拍摄内容</span><p>{contentParts.join(" · ") || task.title}</p></div></article>; })}</div> : <div className="copy-empty"><span>告</span><h3>本周还没有拍摄通告</h3><p>先在左侧新增拍摄安排，通告卡片会自动生成。</p></div>)}</div><p className="data-source">热点来自公开榜单接口 · 通告根据当前排期自动生成</p>
+        {copyView === "notice" && (weekTasks.length ? <div className="notice-list"><button className="copy-all-notices" onClick={copyAllNotices}>复制本周全部通告</button>{orderedWeekTasks.map(task => { const day = selectedWeek.days[task.day]; const meta = noticeMeta(task); const video = noticeVideos[task.id]; return <article className={`notice-card ${draggedNoticeId === task.id ? "notice-dragging" : ""}`} onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDrop={event => { event.preventDefault(); reorderNotice(task.id); }} key={task.id}><div className="notice-card-head" draggable onDragStart={event => { setDraggedNoticeId(task.id); event.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => setDraggedNoticeId(null)}><div><span><i className="notice-grip">⋮⋮</i> SHOOT NOTICE</span><b>{day.weekday} · {day.date}</b></div><div className="notice-head-actions"><button className="notice-edit" onClick={() => setEditingNoticeId(task.id)}>编辑</button><button onClick={() => copyNotice(task)}>复制</button></div></div><div className="notice-body"><p><span>拍摄达人</span><strong>{meta.talent}</strong></p><p><span>拍摄时间</span><strong>{day.weekday} {day.date.replace(".", "月")}日 {task.time}</strong></p><p><span>拍摄条数</span><strong>{meta.count}</strong></p><p><span>拍摄风格</span><strong>{meta.style}</strong></p><p><span>拍摄地点</span><strong>{meta.location}</strong></p><p><span>摄影师</span><strong>{task.person}</strong></p></div><div className="notice-content"><span>拍摄内容</span><p>{meta.content}</p></div>{video && <div className="notice-video"><video controls draggable={false} preload="metadata" src={`/api/notices/${task.id}/video?v=${video.version}`} /><div><span>{video.name}</span><button onClick={() => deleteNoticeVideo(task.id)}>删除视频</button></div></div>}<label className={`notice-video-add ${videoUploadingId === task.id ? "uploading" : ""}`}>{videoUploadingId === task.id ? "视频上传中…" : video ? "更换视频" : "＋ 添加视频"}<input type="file" accept="video/*" disabled={videoUploadingId === task.id} onChange={event => uploadNoticeVideo(task.id, event.target.files?.[0])} /></label></article>; })}</div> : <div className="copy-empty"><span>告</span><h3>本周还没有拍摄通告</h3><p>先在左侧新增拍摄安排，通告卡片会自动生成。</p></div>)}</div><p className="data-source">通告内容可编辑、拖拽排序并添加视频</p>
       </section>
     </div>
   </section>
 
   {taskModal.open && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setTaskModal({ ...taskModal, open: false })}><form className="modal" onSubmit={addTask}><div className="modal-title"><div><p className="eyebrow">{editingTask ? "EDIT SHOOT" : "NEW SHOOT"} · {selectedWeek.label}</p><h2>{editingTask ? "编辑拍摄安排" : "新增拍摄安排"}</h2></div><button type="button" className="close" onClick={() => setTaskModal({ ...taskModal, open: false })}>×</button></div><div className="form-grid"><div className="field full"><label>主播 · 内容 / 嘉宾</label><input name="title" placeholder="例如：小羊 · 新品口播" defaultValue={editingTask?.title ?? ""} required autoFocus /></div><div className="field"><label>拍摄日期</label><select name="day" defaultValue={editingTask?.day ?? taskModal.day}>{selectedWeek.days.map((day, index) => <option value={index} key={day.weekday}>{day.weekday} · {day.date}</option>)}</select></div><div className="field"><label>拍摄时间 · 13:00—22:30</label><input name="time" type="time" min="13:00" max="22:30" step="300" defaultValue={editingTask ? timelineTime(editingTask.time) : "16:00"} required /></div><div className="field"><label>摄影师</label><select name="person" defaultValue={editingTask?.person ?? taskModal.person}>{people.map(person => <option key={person}>{person}</option>)}</select></div></div><div className={`modal-actions ${editingTask ? "editing-actions" : ""}`}>{editingTask && <button type="button" className="delete-btn" onClick={() => { saveTasks(tasks.filter(task => task.id !== editingTask.id)); setTaskModal({ ...taskModal, open: false }); setToast("拍摄安排已删除"); }}>删除安排</button>}<span className="action-spacer" /><button type="button" className="cancel-btn" onClick={() => setTaskModal({ ...taskModal, open: false })}>取消</button><button className="primary-btn">{editingTask ? "保存更改" : "加入排期"}</button></div></form></div>}
+
+  {editingNoticeTask && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setEditingNoticeId(null)}><form className="modal notice-edit-modal" onSubmit={saveNoticeEdit}><div className="modal-title"><div><p className="eyebrow">EDIT NOTICE</p><h2>编辑拍摄通告</h2><p className="subtitle">日期、时间与摄影师跟随左侧排期。</p></div><button type="button" className="close" onClick={() => setEditingNoticeId(null)}>×</button></div><div className="form-grid"><div className="field"><label>拍摄达人</label><input name="talent" defaultValue={noticeMeta(editingNoticeTask).talent} required autoFocus /></div><div className="field"><label>拍摄条数</label><input name="count" type="number" min="1" defaultValue={noticeMeta(editingNoticeTask).count} required /></div><div className="field"><label>拍摄风格</label><input name="style" defaultValue={noticeMeta(editingNoticeTask).style} required /></div><div className="field"><label>拍摄地点</label><input name="location" defaultValue={noticeMeta(editingNoticeTask).location} required /></div><div className="field full"><label>拍摄内容</label><textarea name="content" rows={5} defaultValue={noticeMeta(editingNoticeTask).content} required /></div></div><div className="modal-actions"><button type="button" className="cancel-btn" onClick={() => setEditingNoticeId(null)}>取消</button><button className="primary-btn">保存通告</button></div></form></div>}
 
   {peopleModal && <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setPeopleModal(false)}><div className="modal people-modal"><div className="modal-title"><div><p className="eyebrow">TEAM</p><h2>管理摄影师</h2><p className="subtitle">可批量添加，也可勾选多位后统一移除。</p></div><button className="close" onClick={() => setPeopleModal(false)}>×</button></div><div className="people-toolbar"><button onClick={() => setSelectedPeople(selectedPeople.length === people.length ? [] : [...people])}>{selectedPeople.length === people.length ? "取消全选" : "全选"}</button><span>已选 {selectedPeople.length} 位</span><button className="bulk-remove" onClick={removeSelectedPeople}>移除所选</button></div><div className="people-list">{people.map(person => <label className={`people-item ${selectedPeople.includes(person) ? "selected" : ""}`} key={person}><input type="checkbox" checked={selectedPeople.includes(person)} onChange={() => setSelectedPeople(selectedPeople.includes(person) ? selectedPeople.filter(name => name !== person) : [...selectedPeople, person])} /><span className="person-avatar">{person.slice(-1)}</span><div><b>{person}</b><small>{tasks.filter(task => task.person === person).length} 条拍摄安排</small></div></label>)}</div><form className="add-person-form" onSubmit={addPerson}><input name="name" placeholder="输入多个姓名，用逗号或空格分隔" required /><button className="primary-btn">＋ 批量添加</button></form></div></div>}
 
