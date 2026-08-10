@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { DragEvent, FormEvent, useEffect, useMemo, useState } from "react";
 
 type Status = "confirmed" | "pending";
 type Task = { id: number; weekId: string; day: number; person: string; time: string; title: string; status: Status };
@@ -51,6 +51,7 @@ export function Scheduler() {
   const [taskModal, setTaskModal] = useState<{ open: boolean; day: number; person: string; taskId: number | null }>({ open: false, day: 0, person: seedPeople[0], taskId: null });
   const [peopleModal, setPeopleModal] = useState(false);
   const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
+  const [draggingTaskId, setDraggingTaskId] = useState<number | null>(null);
   const [copyModal, setCopyModal] = useState(false);
   const [toast, setToast] = useState("");
 
@@ -91,6 +92,15 @@ export function Scheduler() {
     const next = makeWeek(isoDate(date), weeks.length);
     saveWeeks([...weeks, next]); setSelectedWeekId(next.id); setToast(`${next.label}已加入排期`);
   };
+  const removeSelectedWeek = () => {
+    if (weeks.length === 1) { setToast("至少保留一个拍摄周"); return; }
+    const count = tasks.filter(task => task.weekId === selectedWeekId).length;
+    if (!window.confirm(count ? `删除${selectedWeek.label}会同时删除其中 ${count} 条拍摄安排，是否继续？` : `确认删除${selectedWeek.label}？`)) return;
+    const remaining = weeks.filter(week => week.id !== selectedWeekId).map((week, index) => makeWeek(week.id, index));
+    saveWeeks(remaining); saveTasks(tasks.filter(task => task.weekId !== selectedWeekId));
+    setSelectedWeekId(remaining[Math.max(0, weeks.findIndex(week => week.id === selectedWeekId) - 1)]?.id ?? remaining[0].id);
+    setToast("拍摄周已删除");
+  };
   const addPerson = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const data = new FormData(event.currentTarget);
     const names = String(data.get("name")).split(/[，,、\s]+/).map(name => name.trim()).filter(Boolean);
@@ -125,19 +135,28 @@ export function Scheduler() {
   };
   const copyText = async (item: CopyItem) => { await navigator.clipboard.writeText(`${item.title}\n\n${item.content}\n\n${item.tags}`); setToast("文案已复制"); };
   const editingTask = taskModal.taskId ? tasks.find(task => task.id === taskModal.taskId) : undefined;
+  const beginDrag = (event: DragEvent<HTMLButtonElement>, taskId: number) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(taskId)); setDraggingTaskId(taskId); };
+  const dropTask = (event: DragEvent, changes: Partial<Pick<Task, "weekId" | "day" | "person" | "time">>, message: string) => {
+    event.preventDefault(); event.stopPropagation();
+    const id = draggingTaskId ?? Number(event.dataTransfer.getData("text/plain"));
+    if (!id) return;
+    saveTasks(tasks.map(task => task.id === id ? { ...task, ...changes } : task));
+    if (changes.weekId) setSelectedWeekId(changes.weekId);
+    setDraggingTaskId(null); setToast(message);
+  };
 
   return <main className="app-shell"><section className="workspace">
     <header className="topbar"><div className="brand"><span className="brand-dot" />搞点视频拍拍</div><div className="top-note"><span className="live-dot" /> 多周拍摄工作台</div></header>
     <div className="split-home">
       <section className="schedule-pane">
         <div className="pane-heading"><div><p className="eyebrow">SCHEDULE · {selectedWeek.range}</p><h1>拍摄排期</h1><p className="subtitle">{selectedWeek.label}共 {weekTasks.length} 场 · {confirmedCount} 场已确认 · {people.length} 位摄影师</p></div><div className="heading-actions"><button className="outline-btn" onClick={() => setPeopleModal(true)}>管理摄影师</button><button className="primary-btn" onClick={() => setTaskModal({ open: true, day: 0, person: people[0], taskId: null })}>＋ 新增拍摄</button></div></div>
-        <div className="week-rail"><div className="week-tabs">{weeks.map(week => <button key={week.id} className={selectedWeekId === week.id ? "active" : ""} onClick={() => setSelectedWeekId(week.id)}><b>{week.label}</b><span>{week.range}</span></button>)}</div><button className="add-week" onClick={addWeek}>＋ 添加下一周</button></div>
-        <div className="schedule-tip"><span className="legend-black">已确认</span><span className="legend-white">待确认</span><em>点击任务可编辑或删除</em></div>
+        <div className="week-rail"><div className="week-tabs">{weeks.map(week => <button key={week.id} className={`${selectedWeekId === week.id ? "active" : ""} ${draggingTaskId ? "drop-ready" : ""}`} onClick={() => setSelectedWeekId(week.id)} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: week.id }, `任务已移动到${week.label}`)}><b>{week.label}</b><span>{week.range}</span></button>)}</div><div className="week-actions"><button className="remove-week" onClick={removeSelectedWeek}>− 删除本周</button><button className="add-week" onClick={addWeek}>＋ 添加下一周</button></div></div>
+        <div className="schedule-tip"><span className="legend-black">已确认</span><span className="legend-white">待确认</span><em>{draggingTaskId ? "拖到时间点或其他周即可调整" : "拖动任务可调整时间与周期 · 点击可编辑"}</em></div>
         <div className="schedule-scroll" key={selectedWeekId}><div className="schedule dynamic-schedule">
           <div className="schedule-head" style={gridStyle}><div>日期</div>{people.map(person => <div key={person}>{person}</div>)}</div>
           {selectedWeek.days.map((day, dayIndex) => <div className={`day-row ${selectedWeekId === baseWeekId && dayIndex === 0 ? "is-today" : ""}`} style={gridStyle} key={day.weekday}>
             <div className="day-label"><b>{day.weekday}</b><span>{day.date}</span>{selectedWeekId === baseWeekId && dayIndex === 0 && <i>今天</i>}</div>
-            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); return <div className="person-cell" data-person={person} key={person}>{list.map(task => <button type="button" className={`task-card ${task.status}`} onClick={() => setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id })} key={task.id}><span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small></button>)}<button className={`empty-cell add-more ${list.length ? "has-tasks" : ""}`} onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>{list.length ? "＋ 再加一场" : "＋ 添加安排"}</button></div>; })}
+            {people.map(person => { const list = weekTasks.filter(task => task.day === dayIndex && task.person === person).sort((a, b) => a.time.localeCompare(b.time)); return <div className={`person-cell ${draggingTaskId ? "is-drop-zone" : ""}`} data-person={person} key={person} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: selectedWeekId, day: dayIndex, person }, `已调整到${day.weekday} · ${person}`)}>{list.map(task => <button type="button" draggable className={`task-card ${task.status} ${draggingTaskId === task.id ? "dragging" : ""}`} onDragStart={event => beginDrag(event, task.id)} onDragEnd={() => setDraggingTaskId(null)} onClick={() => setTaskModal({ open: true, day: task.day, person: task.person, taskId: task.id })} key={task.id}><span className="drag-grip" aria-hidden="true">⋮⋮</span><span className="task-time">{task.time}</span><strong>{task.title}</strong><small>{task.status === "confirmed" ? "已确认" : "待确认"}</small></button>)}{draggingTaskId && <div className="drop-times">{["10:00","14:00","16:00","20:00"].map(time => <div key={time} onDragOver={event => event.preventDefault()} onDrop={event => dropTask(event, { weekId: selectedWeekId, day: dayIndex, person, time }, `已调整到${day.weekday} ${time} · ${person}`)}>{time}</div>)}</div>}<button className={`empty-cell add-more ${list.length ? "has-tasks" : ""}`} onClick={() => setTaskModal({ open: true, day: dayIndex, person, taskId: null })}>{list.length ? "＋ 再加一场" : "＋ 添加安排"}</button></div>; })}
           </div>)}
         </div></div>
         <p className="footnote">具体拍摄时间以视频群内最终通告为准 · 改期请至少提前两天协调</p>
