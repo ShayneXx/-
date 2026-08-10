@@ -98,3 +98,6 @@ html,body { background:#f5f5f7; }
 .task-card { touch-action:none; -webkit-user-drag:element; }.task-card.touch-dragging { pointer-events:none; opacity:.18; transform:scale(.92); }
 .touch-drag-ghost { position:fixed; z-index:80; width:min(220px,60vw); transform:translate(-50%,-115%); pointer-events:none; background:rgba(20,20,20,.92); color:#fff; border-radius:14px; padding:11px 13px; font-size:11px; font-weight:650; box-shadow:0 18px 48px rgba(0,0,0,.3); backdrop-filter:blur(16px); animation:ghostLift .22s cubic-bezier(.22,1,.36,1) both; }.touch-drag-ghost small { display:block; margin-top:4px; font-size:8px; font-weight:500; opacity:.6; }
 @keyframes ghostLift { from { opacity:0; transform:translate(-50%,-90%) scale(.85); } to { opacity:1; transform:translate(-50%,-115%) scale(1); } }
+
+/* Keep every weekday stationary while drag targets appear */
+.person-cell { position:relative; }.drop-times { position:absolute; inset:4px; z-index:12; margin:0; padding:4px; align-content:stretch; background:rgba(245,245,247,.94); border:1px solid rgba(0,0,0,.08); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.12); backdrop-filter:blur(12px); }.drop-times div { display:grid; place-items:center; min-height:22px; }
